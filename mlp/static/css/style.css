@@ -1370,9 +1370,22 @@ div.ui.menu.item.contextMenu.animate {
     flex: 0 0 auto;
     max-width: fit-content;
 }
-.text-filter-row .text-filter-mode {
+.text-filter-row select.ui.selection.dropdown.text-filter-mode {
+    width: 6em;
     min-width: 6em;
     flex: 0 0 auto;
+}
+.text-filter-enabled {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    margin-top: 0!important;
+}
+.text-filter-enabled label {
+    padding-left: 3.6rem;
+}
+.text-filter-disabled > *:not(.text-filter-enabled) {
+    opacity: .5;
+    pointer-events: none;
 }
 .text-filter-controls {
     display: flex;

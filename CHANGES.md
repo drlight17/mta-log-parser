@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~NEW: add an enabled toggle to every extra text filter; disabled filters remain visible but are skipped in queries and cannot be edited except through the toggle, toggling applies the query immediately, the enabled state is kept in shared links, and the toggle has no visible label to save row space~~
 - ~~NEW: show per-recipient detailed status as a numbered scrollable list in the mail modal for multiple-recipient messages, with a clickable status code for each recipient~~
 - ~~NEW: show a dedicated hidden-columns tooltip when columns are hidden only by EXCLUDE_GUI_COLUMNS, pointing to the tips/.env variable~~
 - ~~BUG: stop recipient aliases from leaking to later recipients in multi-recipient queues; each alias popup stays with its own recipient~~

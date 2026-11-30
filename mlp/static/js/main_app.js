@@ -123,7 +123,7 @@ const app = Vue.createApp({
                 d['search'] = this.search;
                 d['search_by'] = this.search_by;
             }
-            var text_filters = (this.text_filters || []).filter((rule) => rule.field && rule.value !== "");
+            var text_filters = (this.text_filters || []).filter((rule) => rule.enabled !== false && rule.field && rule.value !== "");
             if (text_filters.length > 0) {
                 d['text_filters'] = JSON.stringify(text_filters.map((rule) => ({
                     field: rule.field,
@@ -146,7 +146,7 @@ const app = Vue.createApp({
         },
         isDisabled() {
             return (
-                 (this.search_by!== "id" || this.search.length > 0 || (this.text_filters || []).some((rule) => rule.value && rule.value.trim().length > 0) || this.status_filter !== "NOFILTER" || this.date_filter__gt.length > 0 || this.date_filter__lt.length > 0) && !this.search_error
+                 (this.search_by!== "id" || this.search.length > 0 || (this.text_filters || []).some((rule) => rule.enabled !== false && rule.value && rule.value.trim().length > 0) || this.status_filter !== "NOFILTER" || this.date_filter__gt.length > 0 || this.date_filter__lt.length > 0) && !this.search_error
                 )
         },
         has_error() {
@@ -320,11 +320,18 @@ const app = Vue.createApp({
                 this.debounce_emails(true);
             }
         },
+        text_filter_enabled_changed() {
+            this.$nextTick(() => {
+                this.filters_changed = true;
+                this.reset_page();
+                this.debounce_emails(true);
+            });
+        },
         add_text_filter() {
             if (this.text_filters.length >= 4) {
                 return;
             }
-            this.text_filters.push({field: 'mail_from', value: '', equal: true, mode: 'or'});
+            this.text_filters.push({field: 'mail_from', value: '', equal: true, mode: 'or', enabled: true});
             this.$nextTick(() => {
                 $('#filters-wrapper .text-filter-row').last().transition('fade down in');
             });
@@ -2741,7 +2748,8 @@ const app = Vue.createApp({
                             field: rule.field,
                             value: rule.value,
                             equal: rule.equal !== false && rule.equal !== 'false',
-                            mode: rule.mode === 'and' ? 'and' : 'or'
+                            mode: rule.mode === 'and' ? 'and' : 'or',
+                            enabled: rule.enabled !== false && rule.enabled !== 'false'
                         }));
                     }
                 } catch (e) {
@@ -3224,7 +3232,8 @@ const app = Vue.createApp({
                                     field: rule.field,
                                     value: rule.value,
                                     equal: rule.equal !== false && rule.equal !== 'false',
-                                    mode: rule.mode === 'and' ? 'and' : 'or'
+                                    mode: rule.mode === 'and' ? 'and' : 'or',
+                                    enabled: rule.enabled !== false && rule.enabled !== 'false'
                                 }));
                         }
                     } catch (e) {
@@ -3293,7 +3302,13 @@ const app = Vue.createApp({
                 link += '&search_by='+this.search_by
             }
 
-            var share_text_filters = (this.text_filters || []).filter((rule) => rule.field && rule.value !== "");
+            var share_text_filters = (this.text_filters || []).filter((rule) => rule.field && rule.value !== "").map((rule) => ({
+                field: rule.field,
+                value: rule.value,
+                equal: rule.equal !== false,
+                mode: rule.mode === 'and' ? 'and' : 'or',
+                enabled: rule.enabled !== false
+            }));
             if (share_text_filters.length > 0) {
                 link += '&text_filters='+encodeURIComponent(JSON.stringify(share_text_filters));
             }

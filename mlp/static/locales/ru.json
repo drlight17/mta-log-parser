@@ -227,6 +227,7 @@
     "remove_text_filter": "Удалить фильтр",
     "match_and": "И",
     "match_or": "ИЛИ",
+    "text_filter_enabled": "Включен",
     "status_filter_NOFILTER": "Нет фильтра статуса",
     "status_filter_sent": "Отправлено",
     "status_filter_bounced": "Рикошет",
