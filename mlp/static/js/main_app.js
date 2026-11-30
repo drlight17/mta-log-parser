@@ -75,6 +75,7 @@ const app = Vue.createApp({
             search_error: false,
             search_by: "id",
             text_filters: [],
+            text_filter_key_seq: 0,
             status_filter: "NOFILTER",
             date_filter__gt: "",
             date_filter__lt: "",
@@ -129,7 +130,7 @@ const app = Vue.createApp({
                     field: rule.field,
                     value: rule.value,
                     equal: rule.equal !== false,
-                    mode: rule.mode === 'and' ? 'and' : 'or'
+                    mode: rule.mode === 'or' ? 'or' : 'and'
                 })));
             }
             if (this.status_filter !== "NOFILTER") {
@@ -320,32 +321,80 @@ const app = Vue.createApp({
                 this.debounce_emails(true);
             }
         },
-        text_filter_enabled_changed() {
+        apply_text_filters_now() {
             this.$nextTick(() => {
                 this.filters_changed = true;
                 this.reset_page();
                 this.debounce_emails(true);
             });
         },
+        text_filter_enabled_changed() {
+            this.apply_text_filters_now();
+        },
+        text_filter_mode_changed() {
+            this.apply_text_filters_now();
+        },
+        new_text_filter_key() {
+            this.text_filter_key_seq = (this.text_filter_key_seq || 0) + 1;
+            return 'text-filter-' + this.text_filter_key_seq;
+        },
+        apply_metadata_filter(field, value, close_modal) {
+            value = (value === undefined || value === null) ? '' : String(value).trim();
+            if (value === '') {
+                return;
+            }
+            if (this.search_by === field && this.search && this.search.length > 0) {
+                this.search = value;
+            } else {
+                var filters = this.text_filters || [];
+                var index = filters.findIndex(function (rule) {
+                    return rule.field === field;
+                });
+                if (index >= 0) {
+                    filters[index].value = value;
+                    filters[index].enabled = true;
+                } else if (filters.length < 4) {
+                    filters.push({field: field, value: value, equal: true, mode: 'and', enabled: true, _key: this.new_text_filter_key()});
+                    this.$nextTick(() => {
+                        $('#filters-wrapper .text-filter-row').last().transition('fade down in');
+                    });
+                } else {
+                    this.search_by = field;
+                    this.search = value;
+                }
+            }
+            if (close_modal && $('#mail-modal').modal('is active')) {
+                $('#mail-modal').modal('hide');
+            }
+            this.reset_page();
+            this.debounce_emails(true);
+        },
         add_text_filter() {
             if (this.text_filters.length >= 4) {
                 return;
             }
-            this.text_filters.push({field: 'mail_from', value: '', equal: true, mode: 'or', enabled: true});
+            this.text_filters.push({field: 'mail_from', value: '', equal: true, mode: 'and', enabled: true, _key: this.new_text_filter_key()});
             this.$nextTick(() => {
                 $('#filters-wrapper .text-filter-row').last().transition('fade down in');
             });
         },
         remove_text_filter(index) {
             var self = this;
+            var rule = this.text_filters[index];
             var finish = function () {
-                self.text_filters.splice(index, 1);
+                var current = rule ? self.text_filters.findIndex(function (item) {
+                    return item._key === rule._key;
+                }) : index;
+                if (current >= 0) {
+                    self.text_filters.splice(current, 1);
+                }
                 self.filters_changed = true;
                 if (self.settings.filters) {
                     self.saveFilters();
                 }
+                self.apply_text_filters_now();
             };
-            var $row = $('#filters-wrapper .text-filter-row').eq(index);
+            var $row = rule ? $('#filters-wrapper .text-filter-row[data-text-filter-key="' + rule._key + '"]') : $();
             if (!$row.length) {
                 finish();
                 return;
@@ -1660,13 +1709,8 @@ const app = Vue.createApp({
                     }
 
                    // multiple = window.app.returnAllowedString(e.target.innerText.replace(/[\[\]']+/g,'')).replace('*', '').trim()
-                    if (force && $('#mail-modal').modal('is active')) {
-                        $('#mail-modal').modal('hide');
-                    }
-                    window.app.search = multiple;
-                    window.app.search_by = 'mail_to';
                     e.stopPropagation();
-                    window.app.debounce_emails(true);
+                    window.app.apply_metadata_filter('mail_to', multiple, !!force);
                 }
             })
         },
@@ -1701,10 +1745,8 @@ const app = Vue.createApp({
                     .off('click.metadatafilter')
                     .on('click.metadatafilter', function (e) {
                         e.stopPropagation();
-                        $('#mail-modal').modal('hide');
-                        window.app.search = window.app.returnAllowedString($value.text()).trim();
-                        window.app.search_by = field;
-                        window.app.debounce_emails(true);
+                        var value = window.app.returnAllowedString($value.text()).trim();
+                        window.app.apply_metadata_filter(field, value, true);
                     });
             });
 
@@ -1773,10 +1815,9 @@ const app = Vue.createApp({
                 }
                 if ($th.attr('id') == "id") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text());
-                        window.app.search_by = 'id';
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter('id', value, false);
                     })
                 }
                 if ($th.attr('id') == "status") {
@@ -1793,10 +1834,9 @@ const app = Vue.createApp({
                 }
                 if ($th.attr('id') == "mail_from") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text());
-                        window.app.search_by = 'mail_from';
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter('mail_from', value, false);
                     })
                 }   
                 if ($th.attr('id') == "mail_to") {
@@ -1831,18 +1871,16 @@ const app = Vue.createApp({
                 }
                 if (column == "client" || column == "relay") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text()).trim();
-                        window.app.search_by = column;
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter(column, value, false);
                     })
                 }
                 if ($th.attr('id') == "subject") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text());
-                        window.app.search_by = 'subject';
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter('subject', value, false);
                     })
                 }
                 if ($th.attr('id') == "timestamp") {
@@ -2812,8 +2850,9 @@ const app = Vue.createApp({
                             field: rule.field,
                             value: rule.value,
                             equal: rule.equal !== false && rule.equal !== 'false',
-                            mode: rule.mode === 'and' ? 'and' : 'or',
-                            enabled: rule.enabled !== false && rule.enabled !== 'false'
+                            mode: rule.mode === 'or' ? 'or' : 'and',
+                            enabled: rule.enabled !== false && rule.enabled !== 'false',
+                            _key: this.new_text_filter_key()
                         }));
                     }
                 } catch (e) {
@@ -3296,8 +3335,9 @@ const app = Vue.createApp({
                                     field: rule.field,
                                     value: rule.value,
                                     equal: rule.equal !== false && rule.equal !== 'false',
-                                    mode: rule.mode === 'and' ? 'and' : 'or',
-                                    enabled: rule.enabled !== false && rule.enabled !== 'false'
+                                    mode: rule.mode === 'or' ? 'or' : 'and',
+                                    enabled: rule.enabled !== false && rule.enabled !== 'false',
+                                    _key: this.new_text_filter_key()
                                 }));
                         }
                     } catch (e) {
@@ -3370,7 +3410,7 @@ const app = Vue.createApp({
                 field: rule.field,
                 value: rule.value,
                 equal: rule.equal !== false,
-                mode: rule.mode === 'and' ? 'and' : 'or',
+                mode: rule.mode === 'or' ? 'or' : 'and',
                 enabled: rule.enabled !== false
             }));
             if (share_text_filters.length > 0) {

@@ -949,7 +949,7 @@ def _text_filter_expr(r_q, field: str, value: str, equal: str, literal: bool = F
 
 def _apply_text_filters(query: QueryOrTable, frm: Mapping, r_q) -> QueryOrTable:
     search_equal = str(frm.get('equal', 'true')).lower()
-    default_mode = str(frm.get('text_filter_mode', 'or')).lower()
+    default_mode = str(frm.get('text_filter_mode', 'and')).lower()
     combined = None
 
     search = frm.get('search')
@@ -972,7 +972,7 @@ def _apply_text_filters(query: QueryOrTable, frm: Mapping, r_q) -> QueryOrTable:
                     rule_equal_value = rule.get('equal', True)
                     equal = 'false' if rule_equal_value is False or str(rule_equal_value).lower() == 'false' else 'true'
                     expr = _text_filter_expr(r_q, field, str(value), equal, True)
-                    connector = 'and' if str(rule.get('mode', default_mode)).lower() == 'and' else 'or'
+                    connector = 'or' if str(rule.get('mode', default_mode)).lower() == 'or' else 'and'
                     if combined is None:
                         combined = expr
                     elif connector == 'or':

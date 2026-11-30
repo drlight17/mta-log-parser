@@ -1,4 +1,7 @@
 Ver. 2.0.0
+- ~~NEW: apply text filter changes immediately when switching AND/OR mode or removing a filter~~
+- ~~BUG: key text filter rows by identity so removing one filter no longer hides or removes the filters below it~~
+- ~~NEW: clicking email metadata values updates the main search when its search_by matches and has a value, otherwise reuses or creates the matching additional text filter~~
 - ~~BUG: fix resizable columns by rebuilding the table colgroup before initializing the resize plugin, resetting stale grips/timers, and reinitializing after table or modal page changes~~
 - ~~NEW: add an enabled toggle to every extra text filter; disabled filters remain visible but are skipped in queries and cannot be edited except through the toggle, toggling applies the query immediately, the enabled state is kept in shared links, and the toggle has no visible label to save row space~~
 - ~~NEW: show per-recipient detailed status as a numbered scrollable list in the mail modal for multiple-recipient messages, with a clickable status code for each recipient~~
@@ -6,7 +9,7 @@ Ver. 2.0.0
 - ~~BUG: stop recipient aliases from leaking to later recipients in multi-recipient queues; each alias popup stays with its own recipient~~
 - ~~NEW: make mail metadata modal values clickable filter links matching the emails table actions, with a pointer cursor, clickable alias popups and left-aligned modal popups; underline only the link text~~
 - ~~NEW: keep mail modal next/previous and first/last navigation moving across table pages, opening the corresponding first/last message~~
-- ~~NEW: default new text filters and unspecified filter modes to OR matching~~
+- ~~NEW: default new text filters and unspecified filter modes to AND matching~~
 - ~~NEW: animate adding/removing text filter rows with the same fade-down transition as the stats charts~~
 - ~~BUG: use play for paused autorefresh and pause for active autorefresh; hide the next-parse countdown and stop parse-status polling while autorefresh is paused~~
 - ~~BUG: keep filter dropdowns usable and the remove-filter button within the viewport in narrow GUI layouts~~
