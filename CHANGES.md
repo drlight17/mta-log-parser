@@ -1,4 +1,7 @@
 Ver. 2.0.0
+- ~~BUG: unify text and date filter clear buttons (hover animation and color)~~
+- ~~BUG: do not block GUI animations for automatic parsing while refresh pause is enabled; still block on manual Parse now~~
+- ~~BUG: confirm before removing the custom brand logo~~
 - ~~BUG: mobile sticky-header toggle uses the current header height, respecting hidden/shown columns~~
 - ~~BUG: force favicon refresh after brand logo upload/removal~~
 - ~~NEW: custom brand logo via `BRAND_LOGO_PATH` and GUI upload/remove, with dynamic favicon and CSS-normalized sizing~~

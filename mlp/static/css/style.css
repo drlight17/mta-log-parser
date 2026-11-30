@@ -1118,24 +1118,42 @@ div.ui.menu.item.contextMenu.animate {
     margin-right: 2em;
 }
 
-/* clear buttons inside filter inputs */
+/* shared clear buttons for text and date filter inputs */
 .ui.input.has-clear > input {
     padding-right: 2.4em;
 }
-.ui.input > i.clear-input {
+.ui.input > i.clear-input,
+.date-filter-wrapper > i.clear-input {
+    position: absolute!important;
+    top: 50%!important;
+    right: .65em!important;
     left: auto!important;
-    right: .15em!important;
-    width: 2em;
-    border-radius: 0 .28571429rem .28571429rem 0!important;
-    pointer-events: auto!important;
+    bottom: auto!important;
+    transform: translateY(-50%);
+    width: 1.5em!important;
+    height: 1.5em!important;
+    line-height: 1.5em;
+    margin: 0!important;
+    padding: 0!important;
+    border-radius: 50%!important;
+    background: transparent!important;
+    color: rgba(0, 0, 0, .6);
     cursor: pointer;
-    opacity: .6;
+    pointer-events: auto!important;
+    opacity: .6!important;
+    transition: opacity .15s ease-in-out;
+    z-index: 2;
 }
-.ui.input > i.clear-input:hover {
-    opacity: 1;
+.ui.input > i.clear-input:hover,
+.date-filter-wrapper > i.clear-input:hover {
+    opacity: 1!important;
+}
+#app.dark .ui.input > i.clear-input,
+#app.dark .date-filter-wrapper > i.clear-input {
+    color: rgba(255, 255, 255, .75);
 }
 
-/* clear button for calendar inputs (kept outside the calendar widget) */
+/* calendar inputs wrapper */
 .date-filter-wrapper {
     position: relative;
     width: 100%;
@@ -1143,20 +1161,6 @@ div.ui.menu.item.contextMenu.animate {
 .date-filter-wrapper > .ui.calendar,
 .date-filter-wrapper .ui.input {
     width: 100%;
-}
-.date-filter-wrapper > i.clear-input {
-    position: absolute;
-    top: 50%;
-    right: .65em;
-    transform: translateY(-50%);
-    width: 2em;
-    cursor: pointer;
-    opacity: .6;
-    pointer-events: auto;
-    z-index: 2;
-}
-.date-filter-wrapper > i.clear-input:hover {
-    opacity: 1;
 }
 
 /* user settings modal layout */

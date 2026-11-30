@@ -96,6 +96,7 @@ const app = Vue.createApp({
             parse_status_timer: null,
             parse_status_running: false,
             parse_status_initialized: false,
+            parse_manual_active: false,
             parse_done_marker: '',
             parse_countdown: '',
             autorefresh_paused: window.localStorage['autorefresh_paused'] === 'true'
@@ -317,24 +318,34 @@ const app = Vue.createApp({
             var busy = locale.thirty_two !== undefined ? locale.thirty_two : fallback.thirty_two;
             var failed = locale.thirty_three !== undefined ? locale.thirty_three : fallback.thirty_three;
 
+            this.parse_manual_active = true;
             this.set_processing(true);
+            setTimeout(() => {
+                if (this.parse_manual_active) {
+                    this.parse_manual_active = false;
+                    this.set_processing(false);
+                }
+            }, 120000);
             fetch(`${path_prefix}/api/parse`, {method: 'POST', cache: 'no-store'})
                 .then((response) => response.json().then((data) => ({status: response.status, data: data})))
                 .then((res) => {
                     if (res.status === 409 || (res.data && res.data.error === 'busy')) {
                         notie.alert({type: 'warning', text: busy, time: 5});
                     } else if (!res.data || res.data.error) {
+                        this.parse_manual_active = false;
                         this.set_processing(false);
                         notie.alert({type: 'error', text: failed, time: 5});
                     } else if (res.data.status === 'started') {
                         notie.alert({type: 'success', text: started, time: 3});
                     } else {
+                        this.parse_manual_active = false;
                         this.set_processing(false);
                         notie.alert({type: 'success', text: started, time: 3});
                         this.refresh_emails_after_parse();
                     }
                 })
                 .catch(() => {
+                    this.parse_manual_active = false;
                     this.set_processing(false);
                     notie.alert({type: 'error', text: failed, time: 5});
                 });
@@ -344,6 +355,8 @@ const app = Vue.createApp({
             window.localStorage['autorefresh_paused'] = this.autorefresh_paused;
             if (!this.autorefresh_paused) {
                 this.refresh_emails_after_parse();
+            } else if (!this.parse_manual_active) {
+                this.set_processing(false);
             }
         },
         autorefresh_title() {
@@ -375,7 +388,13 @@ const app = Vue.createApp({
                 this.loadEmails(true);
             }
         },
+        should_block_processing() {
+            return !this.autorefresh_paused || this.parse_manual_active === true;
+        },
         set_processing(state) {
+            if (state && !this.should_block_processing()) {
+                state = false;
+            }
             this.processing = state;
             if (state) {
                 $('#emails-list td.filter_linked span').addClass('disabled');
@@ -408,6 +427,7 @@ const app = Vue.createApp({
                             }
                         } else {
                             var was_running = this.parse_status_running;
+                            var was_manual = this.parse_manual_active;
                             this.parse_status_running = !!res.running;
                             var refresh = false;
                             if (res.running) {
@@ -424,7 +444,10 @@ const app = Vue.createApp({
                             if (res.marker) {
                                 this.parse_done_marker = res.marker;
                             }
-                            if (refresh && !this.autorefresh_paused) {
+                            if (refresh) {
+                                this.parse_manual_active = false;
+                            }
+                            if (refresh && (!this.autorefresh_paused || was_manual)) {
                                 if ($('#mail-modal').modal('is active')) {
                                     $('#mail-modal').modal('hide all');
                                     setTimeout(() => {
@@ -945,6 +968,20 @@ const app = Vue.createApp({
                 .catch(() => this.brand_logo_error());
         },
         remove_brand_logo() {
+            var locale = this.localeData.user_settings || {};
+            var fallback = this.fallbackLocaleData.user_settings || {};
+            var text = locale.brand_logo_remove_confirm !== undefined ? locale.brand_logo_remove_confirm : fallback.brand_logo_remove_confirm;
+            var submit = locale.brand_logo_remove_confirm_button !== undefined ? locale.brand_logo_remove_confirm_button : fallback.brand_logo_remove_confirm_button;
+            var cancel = locale.export_cancel !== undefined ? locale.export_cancel : fallback.export_cancel;
+            notie.confirm({
+                text: text,
+                submitText: submit,
+                cancelText: cancel,
+                submitCallback: () => this.remove_brand_logo_confirmed(),
+                cancelCallback: function() {}
+            });
+        },
+        remove_brand_logo_confirmed() {
             fetch(`${path_prefix}/api/brand_logo`, {method: 'DELETE', cache: 'no-store'})
                 .then((response) => response.json())
                 .then((res) => {
@@ -1781,7 +1818,7 @@ const app = Vue.createApp({
             })
             .then((res) => {
                 if (res['processing']) {
-                    if (!window.app.processing) {
+                    if (!window.app.processing && window.app.should_block_processing()) {
                         if (this.localeData.notie.twenty_seven == undefined) {
                             text = this.fallbackLocaleData.notie.twenty_seven
                         } else {
