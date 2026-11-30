@@ -1664,15 +1664,17 @@ const app = Vue.createApp({
                     window.app.debounce_emails(true);
                 });
 
-            var $status = $('#status_code');
-            $status.attr('title', title_for('status'))
-                .off('click.metadatafilter')
-                .on('click.metadatafilter', function (e) {
-                    e.stopPropagation();
-                    $('#mail-modal').modal('hide');
-                    window.app.status_filter = window.app.returnAllowedString(window.app.msg.status.code);
-                    window.app.debounce_emails(true);
-                });
+            $meta.find('[data-status-code]').each(function () {
+                var $code = $(this);
+                $code.attr('title', title_for('status'))
+                    .off('click.metadatafilter')
+                    .on('click.metadatafilter', function (e) {
+                        e.stopPropagation();
+                        $('#mail-modal').modal('hide');
+                        window.app.status_filter = window.app.returnAllowedString($code.attr('data-status-code'));
+                        window.app.debounce_emails(true);
+                    });
+            });
 
             var $mail_to = $('#mail_to_details');
             if ($mail_to.length) {

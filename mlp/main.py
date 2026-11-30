@@ -118,6 +118,7 @@ async def import_log(logfile: str) -> Dict[str, object]:
     messages = {}
     multiple_recipients_qids = []
     multiple_recipients = defaultdict(list)
+    multiple_recipient_statuses = defaultdict(dict)
 
     counter = 0
     same_qid = ''
@@ -160,7 +161,20 @@ async def import_log(logfile: str) -> Dict[str, object]:
 
             if qid not in messages:
                 messages[qid] = PostfixMessage(timestamp=dtime, queue_id=qid)
-            messages[qid].merge(await parse_line(msg))
+            parsed = await parse_line(msg)
+            messages[qid].merge(parsed)
+
+            if parsed.get('mail_to') and (parsed.get('status') or {}).get('code'):
+                recipient = parsed['mail_to']
+                entry = {
+                    'mail_to': recipient,
+                    'code': parsed['status'].get('code'),
+                    'message': parsed['status'].get('message') or '',
+                }
+                alias_map = messages[qid].get('mail_to_alias') or {}
+                if recipient in alias_map:
+                    entry['mail_to_alias'] = alias_map[recipient]
+                multiple_recipient_statuses[qid][recipient] = entry
 
             checking_mailto_alias = {}
             if settings.mta in ('postfix', 'exim'):
@@ -207,6 +221,11 @@ async def import_log(logfile: str) -> Dict[str, object]:
         'messages': messages,
         'multiple_recipients_qids': multiple_recipients_qids,
         'multiple_recipients': multiple_recipients,
+        'multiple_recipient_statuses': {
+            qid: list(statuses.values())
+            for qid, statuses in multiple_recipient_statuses.items()
+            if qid in multiple_recipients
+        },
     }
 
 
@@ -357,6 +376,7 @@ async def _import_phase():
     import_output = await import_log(settings.mail_log)
 
     multiple_recipients = import_output['multiple_recipients']
+    multiple_recipient_statuses = import_output['multiple_recipient_statuses']
     msgs = import_output['messages']
     msg_list = [{"id": qid, **msg.clean_dict(convert_time=r_q.expr)} for qid, msg in msgs.items()]
     log.info('Total of %d message entries', len(msg_list))
@@ -374,7 +394,16 @@ async def _import_phase():
             if m is None:
                 continue
             if m.get('id') in multiple_recipients:
-                m['mail_to'] = json.dumps(multiple_recipients[m.get('id')])
+                recipients = multiple_recipients[m.get('id')]
+                allowed_recipients = {
+                    recipient['mail_to'] if isinstance(recipient, dict) else recipient
+                    for recipient in recipients
+                }
+                m['mail_to'] = json.dumps(recipients)
+                m['recipient_statuses'] = [
+                    status for status in multiple_recipient_statuses.get(m.get('id'), [])
+                    if status.get('mail_to') in allowed_recipients
+                ]
                 m['status']['code'] = 'multiple'
                 m['status']['message'] = 'multiple, see log lines below'
             save_list.append(save_obj('sent_mail', m, primary='id', onconflict=OnConflict.UPDATE))

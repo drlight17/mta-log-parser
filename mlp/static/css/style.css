@@ -837,6 +837,46 @@ td.multiple_mailtos, #mail_to_details {
 
 }
 
+#email-metadata .recipient-status-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 30vh;
+    overflow-y: auto;
+    padding-right: .25em;
+}
+
+#email-metadata .recipient-status {
+    padding: .25em 0;
+    border-bottom: 1px solid rgba(34,36,38,.1);
+}
+
+#email-metadata .recipient-status:last-child {
+    border-bottom: none;
+}
+
+#email-metadata .recipient-status-index {
+    margin-right: .25em;
+}
+
+#email-metadata .recipient-status-mailto {
+    font-weight: 600;
+}
+
+#email-metadata .recipient-status-code {
+    margin-left: .35em;
+}
+
+#email-metadata .recipient-status-message {
+    display: block;
+    margin-top: .15em;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+#app.dark #email-metadata .recipient-status {
+    border-bottom-color: rgba(255,255,255,.1);
+}
+
 #emails-list td.multiple_with_aliases.multiple_mailtos {
     border-top: 1px rgba(0, 0, 0, .1) solid !important;
     border-bottom: 1px rgba(0, 0, 0, .1) solid !important;

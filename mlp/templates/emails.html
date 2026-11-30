@@ -327,10 +327,20 @@
                     <tr>
                         <td v-if="localeData.emails_list.status"><i class="archive icon"></i> [[ localeData.emails_list.status ]]</td>
                         <td v-else><i class="archive icon"></i> [[ fallbackLocaleData.emails_list.status ]]</td>
-                        <td class="max-70 filter_linked">
-                            <strong v-if="localeData.emails_list.status_code">[[ localeData.emails_list.status_code ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_code ]]:</strong>&nbsp;<span id="status_code"> [[ msg.status.code ]] </span><br/>
-                            <strong v-if="localeData.emails_list.status_message">[[ localeData.emails_list.status_message ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_message ]]:</strong><br/>
-                            <code>[[ msg.status.message ]]</code>
+                        <td class="max-70" :class="{ filter_linked: !(msg.recipient_statuses && msg.recipient_statuses.length) }">
+                            <div v-if="msg.recipient_statuses && msg.recipient_statuses.length" class="recipient-status-list">
+                                <div class="recipient-status" v-for="(s, si) in msg.recipient_statuses" :key="s.mail_to + '|' + si">
+                                    <span class="recipient-status-index">[[ si+1 ]].</span>
+                                    <span class="recipient-status-mailto">[[ s.mail_to ]]</span><span v-if="s.mail_to_alias" class="recipient-status-alias"> ([[ s.mail_to_alias ]])</span>
+                                    <span class="filter_linked"><span class="recipient-status-code" :data-status-code="s.code">[[ localized_status(s.code) ]]</span></span>
+                                    <code class="recipient-status-message">[[ s.message ]]</code>
+                                </div>
+                            </div>
+                            <template v-else>
+                                <strong v-if="localeData.emails_list.status_code">[[ localeData.emails_list.status_code ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_code ]]:</strong>&nbsp;<span id="status_code" :data-status-code="msg.status.code"> [[ msg.status.code ]] </span><br/>
+                                <strong v-if="localeData.emails_list.status_message">[[ localeData.emails_list.status_message ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_message ]]:</strong><br/>
+                                <code>[[ msg.status.message ]]</code>
+                            </template>
                         </td>
                     </tr>
                     <tr>
