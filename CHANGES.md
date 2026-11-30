@@ -1,4 +1,11 @@
 Ver. 2.0.0
+- ~~NEW: default new text filters and unspecified filter modes to OR matching~~
+- ~~NEW: animate adding/removing text filter rows with the same fade-down transition as the stats charts~~
+- ~~BUG: use play for paused autorefresh and pause for active autorefresh; hide the next-parse countdown and stop parse-status polling while autorefresh is paused~~
+- ~~BUG: keep filter dropdowns usable and the remove-filter button within the viewport in narrow GUI layouts~~
+- ~~BUG: include the first text filter in AND/OR combinations; localize AND/OR labels~~
+- ~~NEW: cap text filters at 5 total, give each row its own `=`/`!=` toggle, and match the first filter layout~~
+- ~~NEW: multiple simultaneous text filters with AND/OR matching, Roundcube Sieve-style~~
 - ~~BUG: close sender/recipient chart context menus on page scroll, outside click and Escape~~
 - ~~NEW: show `EXCLUDE_GUI_COLUMNS` in tips; skip the pulsing header indicator for env-forced hidden columns~~
 - ~~NEW: `EXCLUDE_GUI_COLUMNS` env to permanently hide selected GUI email columns (status/timestamp protected)~~

@@ -785,7 +785,7 @@
                         url += `equal=${this.$parent.isEqual}&`;
                     }
                     for (var f in this.$parent.email_filter) {
-                        url += `${f}=${this.$parent.email_filter[f]}&`;
+                        url += `${f}=${encodeURIComponent(this.$parent.email_filter[f])}&`;
                     }
 
                     response = await this.fetch_stats_data(url, chart_type, null);
@@ -813,7 +813,7 @@
                     }
 
                     for (var f in this.$parent.email_filter) {
-                        url += `${f}=${this.$parent.email_filter[f]}&`;
+                        url += `${f}=${encodeURIComponent(this.$parent.email_filter[f])}&`;
                         queries += 1;
                     }
                     if (typeof(stats_app.$parent.getCookie(chart_type+"_excluded")) !== 'undefined') {
@@ -845,7 +845,7 @@
                     }
                     
                     for (var f in this.$parent.email_filter) {
-                        url += `${f}=${this.$parent.email_filter[f]}&`;
+                        url += `${f}=${encodeURIComponent(this.$parent.email_filter[f])}&`;
                         queries += 1;
                     }
 

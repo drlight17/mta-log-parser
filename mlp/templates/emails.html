@@ -31,7 +31,7 @@
         <a :title="localeData.user_settings.acc_ctrl_disabled_title" class="item disabled"><i class="address card icon"></i>&nbsp;<span v-if="localeData.user_settings.acc_ctrl_disabled" v-html="localeData.user_settings.acc_ctrl_disabled"></span><span v-else v-html="fallbackLocaleData.user_settings.acc_ctrl_disabled"></span></a>
         {% endif %}
         <a :title="localeData.user_settings.export_to_xls_title" @click="ExportPrompt()" class="item"><i class="file excel icon"></i>&nbsp;<span v-if="localeData.user_settings.export_to_xls" v-html="localeData.user_settings.export_to_xls"></span><span v-else v-html="fallbackLocaleData.user_settings.export_to_xls"></span></a>
-        <a :title="localeData.user_settings.force_parse_title" :class="{ disabled: processing }" @click="ForceParse()" class="item"><i class="play circle icon"></i>&nbsp;<span v-if="localeData.user_settings.force_parse" v-html="localeData.user_settings.force_parse"></span><span v-else v-html="fallbackLocaleData.user_settings.force_parse"></span><span v-if="parse_countdown" class="parse-countdown"> ([[ parse_countdown ]])</span></a>
+        <a :title="localeData.user_settings.force_parse_title" :class="{ disabled: processing }" @click="ForceParse()" class="item"><i class="play circle icon"></i>&nbsp;<span v-if="localeData.user_settings.force_parse" v-html="localeData.user_settings.force_parse"></span><span v-else v-html="fallbackLocaleData.user_settings.force_parse"></span><span v-if="parse_countdown && !autorefresh_paused" class="parse-countdown"> ([[ parse_countdown ]])</span></a>
       </div>
 	  <div class="right menu" :class="{ inverted: settings.dark, ui: is_mobile }">
         <a :title="localeData.settings_title" @click="showSettings()" class="item"><i class="tools icon"></i>&nbsp;<span v-if="localeData.settings_menu" v-html="localeData.settings_menu"></span><span v-else v-html="fallbackLocaleData.settings_menu"></span></a>
@@ -119,6 +119,38 @@
                     <!--<div class="field">
                         <button @click="resetTextStatusFilters()" class="ui button grey" v-bind:disabled="!isDisabledText">Reset</button>
                     </div>-->
+                </div>
+                <div class="text-filters">
+                    <div class="text-filter-row" v-for="(rule, index) in text_filters" :key="index">
+                        <select v-model="rule.mode" class="ui selection dropdown text-filter-mode">
+                            <option value="and">[[ localeData.filters.match_and ? localeData.filters.match_and : fallbackLocaleData.filters.match_and ]]</option>
+                            <option value="or">[[ localeData.filters.match_or ? localeData.filters.match_or : fallbackLocaleData.filters.match_or ]]</option>
+                        </select>
+                        <span class="text-filter-equal">
+                            <i v-if="localeData.filters.filter_equal" :title="localeData.filters.filter_equal" @click="rule.equal = rule.equal === false" :class="[rule.equal !== false ? 'equals icon' : 'not equal icon']"></i>
+                            <i v-else :title="fallbackLocaleData.filters.filter_equal" @click="rule.equal = rule.equal === false" :class="[rule.equal !== false ? 'equals icon' : 'not equal icon']"></i>
+                        </span>
+                        <div class="text-filter-value field">
+                            <div class="ui input left icon has-clear">
+                                <i class="search icon"></i>
+                                <input v-model="rule.value" v-on:keyup.enter="check_button()" type="text" :placeholder="localeData.filters.search_placeholder ? localeData.filters.search_placeholder : fallbackLocaleData.filters.search_placeholder">
+                                <i v-if="rule.value" class="times circle icon link clear-input" @click.stop="rule.value = ''"></i>
+                            </div>
+                        </div>
+                        <span class="text-filter-by">
+                            <span v-if="localeData.filters.search_by" v-html="localeData.filters.search_by"></span>
+                            <span v-else v-html="fallbackLocaleData.filters.search_by"></span>
+                        </span>
+                        <div class="text-filter-field-wrap field">
+                            <select v-model="rule.field" class="ui selection dropdown text-filter-field">
+                                <option v-for="field in ['id','mail_from','mail_to','subject','client','relay','log_lines']" :value="field">[[ search_field_label(field) ]]</option>
+                            </select>
+                        </div>
+                        <button type="button" class="ui small button text-filter-remove" @click="remove_text_filter(index)"><i class="minus icon"></i><span v-if="localeData.filters.remove_text_filter" v-html="localeData.filters.remove_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.remove_text_filter"></span></button>
+                    </div>
+                    <div class="text-filter-controls">
+                        <button type="button" class="ui small button" v-if="text_filters.length < 4" @click="add_text_filter()"><i class="plus icon"></i><span v-if="localeData.filters.add_text_filter" v-html="localeData.filters.add_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.add_text_filter"></span></button>
+                    </div>
                 </div>
             </div>
         </div>

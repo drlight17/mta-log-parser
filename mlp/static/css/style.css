@@ -660,6 +660,12 @@ summary {
     font-variant-numeric: tabular-nums;
 }
 
+@media only screen and (min-width: 768px) and (max-width: 1069px) {
+    #filters-wrapper > div.seven.wide.column {
+        width: 100%!important;
+    }
+}
+
 @media only screen and (min-width: 768px) and (max-width: 963px) {
     #filters-wrapper > div.five.wide.column {
         width: 55%!important;
@@ -1260,4 +1266,113 @@ div.ui.menu.item.contextMenu.animate {
         opacity: 1;
         pointer-events: auto;
     }
+}
+
+/* multiple text filters */
+.text-filters {
+    margin-top: .75em;
+}
+.text-filter-row {
+    display: flex;
+    gap: .5em;
+    align-items: center;
+    margin-bottom: 1em;
+    flex-wrap: wrap;
+}
+.text-filter-row .field {
+    margin-bottom: 0!important;
+}
+.text-filter-row > * {
+    align-self: center;
+}
+.text-filter-row .ui.input,
+.text-filter-row .ui.selection.dropdown,
+.text-filter-row .ui.button {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+.text-filter-equal {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2em;
+    flex: 0 0 auto;
+    opacity: .7;
+    transition: all .15s ease-in-out;
+    cursor: pointer;
+}
+.text-filter-equal:hover {
+    opacity: 1;
+}
+.text-filter-row .text-filter-value {
+    flex: 8 1 0;
+    min-width: 0;
+}
+.text-filter-row .text-filter-value .ui.input {
+    width: 100%;
+}
+.text-filter-row .text-filter-by {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+}
+.text-filter-row .text-filter-field-wrap {
+    flex: 4 1 0;
+    min-width: 10em;
+}
+.text-filter-row .text-filter-field {
+    width: 100%;
+}
+.text-filter-remove {
+    flex: 0 0 auto;
+    max-width: fit-content;
+}
+.text-filter-row .text-filter-mode {
+    min-width: 6em;
+    flex: 0 0 auto;
+}
+.text-filter-controls {
+    display: flex;
+    gap: .5em;
+    align-items: center;
+}
+@media only screen and (max-width: 767px) {
+    .text-filter-row {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    .text-filter-row .text-filter-value,
+    .text-filter-row .text-filter-field-wrap {
+        flex-basis: 100%;
+    }
+    .text-filter-row .ui.selection.dropdown {
+        max-width: 100%;
+    }
+    .text-filter-row .text-filter-field {
+        min-width: 0;
+    }
+    .text-filter-remove {
+        max-width: 100%;
+    }
+    .text-filter-controls {
+        justify-content: center;
+    }
+}
+
+#filters-wrapper {
+    align-items: center;
+}
+#filters-wrapper .four.fields {
+    align-items: center;
+}
+/* Native selects must stay tappable: Semantic UI disables user selection on .ui.dropdown,
+   which prevents the native picker from opening on narrow/touch layouts. */
+#app select.ui.selection.dropdown {
+    -webkit-user-select: auto!important;
+    -ms-user-select: auto!important;
+    user-select: auto!important;
+}
+
+#filters-wrapper .text-filters .text-filter-row > select {
+	text-align: center;
 }

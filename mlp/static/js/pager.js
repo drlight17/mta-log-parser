@@ -12,7 +12,7 @@
             </button>
 
             <button @click="$parent.toggle_autorefresh()" :title="$parent.autorefresh_title()" class="ui icon button navi" :class="{inverted: $parent.settings.dark, active: $parent.autorefresh_paused}">
-                <i :class="$parent.autorefresh_paused ? 'pause icon' : 'play icon'"/>
+                <i :class="$parent.autorefresh_paused ? 'play icon' : 'pause icon'"/>
             </button>
 
             <button class="ui button disabled navi" :class="{inverted: $parent.settings.dark}">

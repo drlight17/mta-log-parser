@@ -600,7 +600,7 @@ async def api_stats():
     frm = dict(request.args)
     start_time = time.time()
 
-    equal = str(frm.get('equal', 'true'))
+    _sm = _apply_text_filters(_sm, frm, r_q)
 
     if 'statuses' in frm:
         status = str(frm.pop('statuses'))
@@ -611,14 +611,6 @@ async def api_stats():
     if 'filtered_statuses' in frm:
         del frm['filtered_statuses']
         statuses = ['sent', 'deferred', 'reject', 'bounced', 'unknown', 'multiple']
-        if 'log_lines' in frm:
-            search_string = str(frm.pop('log_lines'))
-            if equal == 'true':
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-            else:
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-            ids = [f['queue_id'] async for f in found_strings]
-            _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
         filtered = await _process_filters(1, r_q=r_q, query=_sm, frm=frm)
         counts = {}
         for status in statuses:
@@ -630,17 +622,7 @@ async def api_stats():
 
     if 'top_senders' in frm:
         del frm['top_senders']
-        mode = 1 if 'log_lines' in frm else 0
-
-        if mode == 1:
-            search_string = str(frm.pop('log_lines'))
-            if equal == 'true':
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-            else:
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-            ids = [f['queue_id'] async for f in found_strings]
-            _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
-
+        mode = 1
         exclude_list = []
         if 'filtered_top_senders_excluded' in frm:
             try:
@@ -664,6 +646,7 @@ async def api_stats():
         senders_array = []
         for s in senders:
             senders_count = _sm.between(s['mail_from'], s['mail_from'] + ' ', index='mail_from')
+            senders_count = _apply_text_filters(senders_count, frm, r_q)
             senders_count = await _process_filters(1, r_q=r_q, query=senders_count, frm=frm)
             senders_count = await senders_count.count().run(conn, array_limit=settings.rethink_arr_limit)
             if s['mail_from'] not in exclude_list:
@@ -675,17 +658,7 @@ async def api_stats():
 
     if 'top_recipients' in frm:
         del frm['top_recipients']
-        mode = 1 if 'log_lines' in frm else 0
-
-        if mode == 1:
-            search_string = str(frm.pop('log_lines'))
-            if equal == 'true':
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-            else:
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-            ids = [f['queue_id'] async for f in found_strings]
-            _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
-
+        mode = 1
         exclude_list = []
         if 'filtered_top_recipients_excluded' in frm:
             try:
@@ -740,6 +713,7 @@ async def api_stats():
         recipients_array = []
         for s in recipients_array_reformed:
             recipients_count = _sm.between(s, s + ' ', index='mail_to')
+            recipients_count = _apply_text_filters(recipients_count, frm, r_q)
             recipients_count = await _process_filters(1, r_q=r_q, query=recipients_count, frm=frm)
             recipients_count = await recipients_count.count().run(conn, array_limit=settings.rethink_arr_limit)
             if s not in exclude_list:
@@ -789,19 +763,8 @@ async def api_emails():
     frm = dict(request.args)
     order_by = str(frm.pop('order', 'last_attempt')).lower()
     order_dir = str(frm.pop('order_dir', 'desc')).lower()
-    equal = str(frm.get('equal', 'true'))
-
     _sm = r.table('sent_mail')
-
-    if 'log_lines' in frm:
-        search_string = str(frm.pop('log_lines'))
-
-        if equal == 'true':
-            found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-        else:
-            found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-        ids = [f['queue_id'] async for f in found_strings]
-        _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
+    _sm = _apply_text_filters(_sm, frm, r_q)
 
     _sm = await _process_filters(1, r_q=r_q, query=_sm, frm=frm)
     try:
@@ -876,7 +839,7 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
     if not frm:
         return query
 
-    skip_keys = ['limit', 'offset', 'page', '_'] if not skip_keys else skip_keys
+    skip_keys = ['limit', 'offset', 'page', '_', 'search', 'search_by', 'text_filters', 'text_filter_mode'] if not skip_keys else skip_keys
     timestamp_key = 'timestamp'
     fval_gt = ''
     fval_lt = ''
@@ -957,6 +920,72 @@ async def _filter_form_key(equal: str, fkey: str, fval: str, query: QueryOrTable
             query = query.filter(lambda m: m[fkey].coerce_to("string").match(rval))
 
     return query
+
+
+TEXT_FILTER_FIELDS = ('id', 'mail_from', 'mail_to', 'subject', 'client', 'relay', 'log_lines')
+
+
+def _text_filter_expr(r_q, field: str, value: str, equal: str, literal: bool = False):
+    rval = value.replace('*', '')
+    if literal:
+        rval = re.escape(rval)
+    row = r_q.row
+    if field == 'log_lines':
+        expr = row['lines'].filter(lambda line: line['message'].match(rval)).count() > 0
+    elif field in ('client', 'relay'):
+        expr = (
+            row[field].default({})['host'].default('').match(rval) |
+            row[field].default({})['ip'].default('').match(rval)
+        )
+    elif field == 'mail_to':
+        expr = (
+            row['mail_to'].default('').coerce_to('string').match(rval) |
+            row['mail_to_alias'].default({}).coerce_to('string').match(rval)
+        )
+    else:
+        expr = row[field].default('').coerce_to('string').match(rval)
+    return ~expr if equal == 'false' else expr
+
+
+def _apply_text_filters(query: QueryOrTable, frm: Mapping, r_q) -> QueryOrTable:
+    search_equal = str(frm.get('equal', 'true')).lower()
+    default_mode = str(frm.get('text_filter_mode', 'or')).lower()
+    combined = None
+
+    search = frm.get('search')
+    search_by = frm.get('search_by')
+    if search not in (None, '') and search_by in TEXT_FILTER_FIELDS and str(search).replace('*', ''):
+        combined = _text_filter_expr(r_q, search_by, str(search), search_equal, False)
+
+    raw_filters = frm.get('text_filters')
+    if raw_filters:
+        try:
+            parsed = json.loads(raw_filters)
+            if isinstance(parsed, list):
+                for rule in parsed[:50]:
+                    if not isinstance(rule, dict):
+                        continue
+                    field = rule.get('field')
+                    value = rule.get('value')
+                    if field not in TEXT_FILTER_FIELDS or value in (None, '') or not str(value).replace('*', ''):
+                        continue
+                    rule_equal_value = rule.get('equal', True)
+                    equal = 'false' if rule_equal_value is False or str(rule_equal_value).lower() == 'false' else 'true'
+                    expr = _text_filter_expr(r_q, field, str(value), equal, True)
+                    connector = 'and' if str(rule.get('mode', default_mode)).lower() == 'and' else 'or'
+                    if combined is None:
+                        combined = expr
+                    elif connector == 'or':
+                        combined = combined | expr
+                    else:
+                        combined = combined & expr
+        except (ValueError, TypeError):
+            log.warning('Invalid text_filters parameter')
+
+    if combined is None:
+        return query
+    return query.filter(combined)
+
 
 async def _process_notie():
     NOTIE_MESSAGE = ""
