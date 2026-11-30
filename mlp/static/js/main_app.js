@@ -87,6 +87,7 @@ const app = Vue.createApp({
             msg: [],
             index: 0,
             msg_length: 0,
+            modal_page_loading: false,
             settings: [],
             login: login,
             accounts: [],
@@ -820,7 +821,7 @@ const app = Vue.createApp({
                     break;
 
                     case 37: case 36:// left and home
-                    if (window.app.index <= 0) {
+                    if (window.app.index <= 0 && window.app.page <= 1) {
                         $('.prev_email').blur();
                     } else {
                         $('.prev_email').focus();
@@ -828,7 +829,7 @@ const app = Vue.createApp({
                     break;
 
                     case 39: case 35:// right and end
-                    if (window.app.index >= window.app.msg_length-1) {
+                    if (window.app.index >= window.app.msg_length-1 && window.app.page >= window.app.page_count) {
                         $('.next_email').blur();
                     } else {
                         $('.next_email').focus();
@@ -879,7 +880,7 @@ const app = Vue.createApp({
                 // check if element under cursor is scrollable
                 if ($(e.target.parentElement).outerWidth() - $(e.target.parentElement).get(0).scrollWidth > -1 ) {
                     if (touchendX < touchstartX) {
-                        if (window.app.index >= window.app.msg_length-1) {
+                        if (window.app.index >= window.app.msg_length-1 && window.app.page >= window.app.page_count) {
                             $('.next_email').blur();
                         } else {
                             $('.next_email').focus();
@@ -888,7 +889,7 @@ const app = Vue.createApp({
                         }
                     }
                     if (touchendX > touchstartX) {
-                        if (window.app.index <= 0) {
+                        if (window.app.index <= 0 && window.app.page <= 1) {
                             $('.prev_email').blur();
                         } else {
                             $('.prev_email').focus();
@@ -1907,6 +1908,19 @@ const app = Vue.createApp({
             url += `&order=${this.order}&order_dir=${this.order_dir}&_=${Date.now()}`;
             return url;
         },
+        prepare_emails(list) {
+            list = list || [];
+            for (let i = 0; i < list.length; i++) {
+                // process messages with single recipient with alias
+                if ((!(_.isEmpty(list[i].mail_to_alias))) && (list[i].mail_to.match(/\[[^\]]*]/g)==null)) {
+                    list[i].mail_to = '[{"mail_to": "'+Object.keys(list[i].mail_to_alias)+'", "mail_to_alias": "'+Object.values(list[i].mail_to_alias)+'"}]';
+                }
+                list[i].timestamp = this.format_date(list[i].timestamp,datetime_format,false);
+                list[i].first_attempt = this.format_date(list[i].first_attempt,datetime_format,false);
+                list[i].last_attempt = this.format_date(list[i].last_attempt,datetime_format,false);
+            }
+            return list;
+        },
         loadEmails(refresh,processing) {
 
             fetch(base_url4, {cache: 'no-store'}).then(function (response) {
@@ -1964,17 +1978,7 @@ const app = Vue.createApp({
                         return fetch(url, {cache: 'no-store'}).then(function (response) {
                             return response.json();
                         }).then((res) => {
-                                this.emails = res['result'];
-                                // get format from .env var
-                                for (let i = 0; i < this.emails.length; i++) {
-                                    // process messages with single recipient with alias
-                                    if ((!(_.isEmpty(this.emails[i].mail_to_alias))) && (this.emails[i].mail_to.match(/\[[^\]]*]/g)==null)) {
-                                        this.emails[i].mail_to = '[{"mail_to": "'+Object.keys(this.emails[i].mail_to_alias)+'", "mail_to_alias": "'+Object.values(this.emails[i].mail_to_alias)+'"}]';
-                                    }
-                                    this.emails[i].timestamp = this.format_date(this.emails[i].timestamp,datetime_format,false);
-                                    this.emails[i].first_attempt = this.format_date(this.emails[i].first_attempt,datetime_format,false);
-                                    this.emails[i].last_attempt = this.format_date(this.emails[i].last_attempt,datetime_format,false);
-                                }
+                                this.emails = this.prepare_emails(res['result']);
 
                                 this.page_count = res['total_pages'];
                                 this.count = res['count'];
@@ -2416,6 +2420,15 @@ const app = Vue.createApp({
             /*console.log(key)
             console.log(index)*/
 
+            if (index < 0 || index >= m.length) {
+                if (index < 0) {
+                    this.change_modal_page(this.page - 1, key, transition, true);
+                } else {
+                    this.change_modal_page(this.page + 1, key, transition, false);
+                }
+                return;
+            }
+
             this.msg = m[index];
             this.index = index;
             this.msg_length = m.length;
@@ -2459,6 +2472,117 @@ const app = Vue.createApp({
                 // status localize
                 $('#email-metadata #status_code').text(window.app.status_localize($('#email-metadata #status_code'),0))
             });
+        },
+        change_modal_page(target_page, key, transition, open_last) {
+            if (this.modal_page_loading) {
+                return;
+            }
+            target_page = parseInt(target_page, 10);
+            if (!target_page || target_page < 1 || target_page > this.page_count) {
+                return;
+            }
+            if (target_page === this.page) {
+                if (this.emails.length > 0) {
+                    var same_page_index = open_last ? this.emails.length - 1 : 0;
+                    this.show_email_modal(this.emails, same_page_index, key, transition);
+                }
+                return;
+            }
+            this.modal_page_loading = true;
+            var url = this.get_emails_url(target_page, this.settings.page_limit);
+            fetch(url, {cache: 'no-store'}).then(function (response) {
+                return response.json();
+            }).then((res) => {
+                var list = this.prepare_emails(res['result']);
+                if (list.length === 0) {
+                    this.modal_page_loading = false;
+                    return;
+                }
+                // The target page is already loaded here, so skip the page watcher reload.
+                this.page_reset = true;
+                this.page = target_page;
+                this.emails = list;
+                this.page_count = res['total_pages'];
+                this.count = res['count'];
+                this.modal_page_loading = false;
+                var index = open_last ? list.length - 1 : 0;
+                this.$nextTick(() => {
+                    this.page_reset = false;
+                    this.apply_emails_table_styles();
+                    this.show_email_modal(list, index, key, transition);
+                });
+            }).catch(() => {
+                this.modal_page_loading = false;
+            });
+        },
+        show_first_email() {
+            this.change_modal_page(1, 'home', 'fade right', false);
+        },
+        show_last_email() {
+            this.change_modal_page(this.page_count, 'end', 'fade left', true);
+        },
+        apply_emails_table_styles() {
+            var $found_table = $('.emails-list');
+            var thead = $found_table.find('thead');
+
+            $found_table.find('#'+this.order).removeClass().addClass(this.order_dir);
+
+            if (this.count != 0) {
+                var text;
+                if (this.localeData.tips.five == undefined) {
+                    text = this.fallbackLocaleData.tips.five;
+                } else {
+                    text = this.localeData.tips.five;
+                }
+                $found_table.find('tbody tr').attr('title', text);
+
+                $('.emails-list th:not(#refresh-button)').one('click', function () {
+                    window.app.callSort(this);
+                });
+            }
+
+            if (!$found_table.find('td.status').hasClass('styled')) {
+                $found_table.find('td.status:contains("deferred")').addClass('styled');
+                $found_table.find('td.status:contains("sent")').addClass('styled');
+                $found_table.find('td.status:contains("reject")').addClass('styled');
+                $found_table.find('td.status:contains("bounced")').addClass('styled');
+                $found_table.find('td.status:contains("multiple")').addClass('styled');
+                $found_table.find('td.status:contains("unknown")').addClass('styled');
+            }
+
+            if (this.settings.colored) {
+                var filter_email = $('#filter-email');
+
+                for (let x in this.settings.status_color) {
+                    var color = this.settings.status_color[x];
+                    var text_color = "black";
+                    if (this.settings.dark) {
+                        if (x != 'NOFILTER') {
+                            color = this.shadeColor(color,-40);
+                        } else {
+                            color = this.settings.status_color.NOFILTER_dark;
+                        }
+                        text_color = "white";
+                    }
+                    $found_table.find('td.status:contains("'+x+'")').closest('tr').css('background-color',color);
+                    $('#filter-email option[value="'+x+'"]').css({'background-color':color, 'color': text_color});
+                }
+
+                if (filter_email.length) {
+                    filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
+                    filter_email.one('change', function () {
+                        filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
+                    });
+                }
+            }
+
+            var sort_column = thead.find('th.asc, th.desc');
+            sort_column.css('background-color', this.settings.status_color['sorted']);
+            $('.emails-list tr:nth-child(n) td:nth-child('+(sort_column.index()+1)+')').each(function (i, obj) {
+                $(obj).css('background-color', window.app.settings.status_color['sorted']);
+            });
+
+            this.addFilterLink($found_table);
         },
         settings_saved(val) {
             this.onSettingsUpdated(val);

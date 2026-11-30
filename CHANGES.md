@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~NEW: keep mail modal next/previous and first/last navigation moving across table pages, opening the corresponding first/last message~~
 - ~~NEW: default new text filters and unspecified filter modes to OR matching~~
 - ~~NEW: animate adding/removing text filter rows with the same fade-down transition as the stats charts~~
 - ~~BUG: use play for paused autorefresh and pause for active autorefresh; hide the next-parse countdown and stop parse-status polling while autorefresh is paused~~
