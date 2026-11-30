@@ -1,4 +1,7 @@
 Ver. 2.0.0
+- ~~BUG: close sender/recipient chart context menus on page scroll, outside click and Escape~~
+- ~~NEW: show `EXCLUDE_GUI_COLUMNS` in tips; skip the pulsing header indicator for env-forced hidden columns~~
+- ~~NEW: `EXCLUDE_GUI_COLUMNS` env to permanently hide selected GUI email columns (status/timestamp protected)~~
 - ~~BUG: defer queue inserts without a final status so multiple-recipient processing sees complete queue data~~
 - ~~BUG: unify text and date filter clear buttons (hover animation and color)~~
 - ~~BUG: do not block GUI animations for automatic parsing while refresh pause is enabled; still block on manual Parse now~~

@@ -135,6 +135,16 @@ ignore_domains = env_csv('IGNORE_DOMAINS', ['localhost', '127.0.0.1'])
 default_limit = env_int('DEFAULT_LIMIT', 50)
 max_limit = env_int('MAX_LIMIT', 1000)
 
+# GUI email columns that must stay hidden; status and timestamp are always required
+_excluded_gui_columns = []
+for _column in env_csv('EXCLUDE_GUI_COLUMNS', []):
+    _column = _column.strip().lower()
+    _column = 'id' if _column == 'queue_id' else _column
+    if _column and _column not in ('status', 'timestamp'):
+        _excluded_gui_columns.append(_column)
+exclude_gui_columns = list(dict.fromkeys(_excluded_gui_columns))
+exclude_gui_columns_json = json.dumps(exclude_gui_columns)
+
 AppError = namedtuple('AppError', 'code message status', defaults=['', 500])
 _ERRORS: List[AppError] = [
     AppError('UNKNOWN_ERROR', "An unknown error has occurred. Please contact the administrator of this site.", 500),

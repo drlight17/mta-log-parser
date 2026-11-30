@@ -175,7 +175,7 @@
     <table id="emails-list" class="ui table celled emails-list" v-if="!loading">
         <thead id="emails-list-head" class="ui segment"
                :class="[{ inverted: settings.dark, disabled: processing }, hidden_columns.length > 0 ? 'columns-hidden-indicator ui looping pulsating transition' : '']"
-               :data-tooltip="hidden_columns.length > 0 ? hidden_columns_text : null"
+               :data-tooltip="(hidden_columns.length + forced_hidden_columns.length) > 0 ? hidden_columns_text : null"
                data-position="top left"
                :data-inverted="settings.dark ? true : null">
             <tr>
@@ -398,6 +398,13 @@
                         <span v-else v-html="fallbackLocaleData.tips.parse_interval"></span>
                         <strong> {{ settings.parse_interval }}</strong>
                     </li>
+                    {% if settings.exclude_gui_columns %}
+                    <li>
+                        <span v-if="localeData.tips.exclude_gui_columns" v-html="localeData.tips.exclude_gui_columns"></span>
+                        <span v-else v-html="fallbackLocaleData.tips.exclude_gui_columns"></span>
+                        <strong> {{ settings.exclude_gui_columns|join(', ') }}</strong>
+                    </li>
+                    {% endif %}
                     {% if settings.datetime_format %}
                     <li>
                          <span v-if="localeData.tips.ten" v-html="localeData.tips.ten"></span>

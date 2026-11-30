@@ -1028,6 +1028,21 @@
             
             // save stats_app for further usage
             stats_app = this;
+
+            // close chart context menus like the columns menu
+            $(window).on('scroll', function() {
+                $('.contextMenu').removeClass('animate').empty();
+            });
+            $(document).on('click', function(e) {
+                if (!$(e.target).closest('.contextMenu').length) {
+                    $('.contextMenu').removeClass('animate').empty();
+                }
+            });
+            $(document).on('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    $('.contextMenu').removeClass('animate').empty();
+                }
+            });
             // set stats hidden by default if not saved
             if (localStorage.getItem("hidden_stats") === null) {
                 $('#charts-wrapper').hide();

@@ -196,6 +196,7 @@
     "eight": "<code>MAX_LIMIT</code> (maximum number for <code>?limit=</code>) is currently set to",
     "nine": "<code>HOUSEKEEPING_DAYS</code> (maximum days of logs storing before cleanup) is currently set to",
     "parse_interval": "<code>PARSE_INTERVAL</code> (automatic log parsing interval in minutes) is currently set to",
+    "exclude_gui_columns": "<code>EXCLUDE_GUI_COLUMNS</code> (GUI email columns permanently hidden) is currently set to",
     "ten": "<code>DATETIME_FORMAT</code> (date/time format) is currently set to",
     "eleven": "Click cell content to set text filter and search_by value to the values of cell content and it's column accordingly",
     "twelve": "If \"Save filters\" is off then you can only change end date field, start date is dynamically filled based on the \"Show logs for\" <i class=\"clock icon\"></i> slider value!",

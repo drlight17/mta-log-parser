@@ -14,6 +14,16 @@ var mail_domain = document.currentScript.getAttribute('mail_domain');
 
 // get gui_max_log_period from .env
 var gui_max_log_period = document.currentScript.getAttribute('gui_max_log_period');
+var forced_hidden_columns = [];
+try {
+    forced_hidden_columns = JSON.parse(document.currentScript.getAttribute('exclude_gui_columns') || '[]');
+} catch (e) {
+    forced_hidden_columns = [];
+}
+if (!Array.isArray(forced_hidden_columns)) {
+    forced_hidden_columns = [];
+}
+forced_hidden_columns = forced_hidden_columns.filter((column) => column !== 'status' && column !== 'timestamp');
 
 // get current mlp version
 var parser_version = document.currentScript.getAttribute('parser_version');
@@ -60,6 +70,7 @@ const app = Vue.createApp({
             error: null,
             emails: [],
             hidden_columns: [],
+            forced_hidden_columns: forced_hidden_columns,
             search: "",
             search_error: false,
             search_by: "id",
@@ -1174,7 +1185,7 @@ const app = Vue.createApp({
                 this.loadEmails(true);
         },
         is_column_hidden(column) {
-            return this.hidden_columns.indexOf(column) >= 0;
+            return this.forced_hidden_columns.indexOf(column) >= 0 || this.hidden_columns.indexOf(column) >= 0;
         },
         is_protected_column(column) {
             return column === 'timestamp' || column === 'status';
@@ -1203,7 +1214,7 @@ const app = Vue.createApp({
                 if (Array.isArray(saved)) {
                     this.hidden_columns = saved
                         .map((column) => column === 'queue_id' ? 'id' : column)
-                        .filter((column) => !this.is_protected_column(column));
+                        .filter((column) => !this.is_protected_column(column) && this.forced_hidden_columns.indexOf(column) < 0);
                 }
             } catch (e) {
                 this.hidden_columns = [];
@@ -1213,7 +1224,7 @@ const app = Vue.createApp({
             window.localStorage['hidden_columns'] = JSON.stringify(this.hidden_columns);
         },
         toggle_column(column) {
-            if (this.is_protected_column(column)) {
+            if (this.is_protected_column(column) || this.forced_hidden_columns.indexOf(column) >= 0) {
                 return;
             }
             var index = this.hidden_columns.indexOf(column);
@@ -1267,6 +1278,9 @@ const app = Vue.createApp({
             var hidden = this.hidden_columns;
             this.hideable_columns().forEach(function(column) {
                 var id = column.id;
+                if (window.app.forced_hidden_columns.indexOf(id) >= 0) {
+                    return;
+                }
                 var is_hidden = hidden.indexOf(id) >= 0;
                 let item = document.createElement('span');
                 item.className = 'menu-item';
