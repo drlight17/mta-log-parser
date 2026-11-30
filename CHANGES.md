@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~NEW: show a dedicated hidden-columns tooltip when columns are hidden only by EXCLUDE_GUI_COLUMNS, pointing to the tips/.env variable~~
 - ~~BUG: stop recipient aliases from leaking to later recipients in multi-recipient queues; each alias popup stays with its own recipient~~
 - ~~NEW: make mail metadata modal values clickable filter links matching the emails table actions, with a pointer cursor, clickable alias popups and left-aligned modal popups; underline only the link text~~
 - ~~NEW: keep mail modal next/previous and first/last navigation moving across table pages, opening the corresponding first/last message~~

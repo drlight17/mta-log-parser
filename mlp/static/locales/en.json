@@ -103,6 +103,7 @@
     "queue_id": "Queue ID",
     "columns_menu": "Columns",
     "hidden_columns_indicator": "Some columns are hidden. Right-click a table header to show them.",
+    "hidden_columns_env_indicator": "Some columns are hidden by the EXCLUDE_GUI_COLUMNS variable. Check the tips or the .env file to see which columns are hidden.",
     "hide_column": "Hide column",
     "show_column": "Show column",
     "show_all_columns": "Show all columns",

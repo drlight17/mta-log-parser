@@ -160,7 +160,10 @@ const app = Vue.createApp({
         hidden_columns_text() {
             var locale = this.localeData.emails_list || {};
             var fallback = this.fallbackLocaleData.emails_list || {};
-            return locale.hidden_columns_indicator !== undefined ? locale.hidden_columns_indicator : fallback.hidden_columns_indicator;
+            var key = (this.forced_hidden_columns.length > 0 && this.hidden_columns.length === 0)
+                ? 'hidden_columns_env_indicator'
+                : 'hidden_columns_indicator';
+            return locale[key] !== undefined ? locale[key] : fallback[key];
         }/*,
         email() {
             return this.modelValue
