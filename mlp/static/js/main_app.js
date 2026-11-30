@@ -343,7 +343,8 @@ const app = Vue.createApp({
             if (value === '') {
                 return;
             }
-            if (this.search_by === field && this.search && this.search.length > 0) {
+            if (!this.search || !this.search_by || this.search_by === field) {
+                this.search_by = field;
                 this.search = value;
             } else {
                 var filters = this.text_filters || [];

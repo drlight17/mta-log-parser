@@ -1,7 +1,7 @@
 Ver. 2.0.0
 - ~~NEW: apply text filter changes immediately when switching AND/OR mode or removing a filter~~
 - ~~BUG: key text filter rows by identity so removing one filter no longer hides or removes the filters below it~~
-- ~~NEW: clicking email metadata values updates the main search when its search_by matches and has a value, otherwise reuses or creates the matching additional text filter~~
+- ~~NEW: clicking email metadata values updates the main search when the main search is empty, its search_by is empty or matches, otherwise reuses or creates the matching additional text filter~~
 - ~~BUG: fix resizable columns by rebuilding the table colgroup before initializing the resize plugin, resetting stale grips/timers, and reinitializing after table or modal page changes~~
 - ~~NEW: add an enabled toggle to every extra text filter; disabled filters remain visible but are skipped in queries and cannot be edited except through the toggle, toggling applies the query immediately, the enabled state is kept in shared links, and the toggle has no visible label to save row space~~
 - ~~NEW: show per-recipient detailed status as a numbered scrollable list in the mail modal for multiple-recipient messages, with a clickable status code for each recipient~~
