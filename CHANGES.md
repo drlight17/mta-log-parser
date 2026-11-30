@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~BUG: defer queue inserts without a final status so multiple-recipient processing sees complete queue data~~
 - ~~BUG: unify text and date filter clear buttons (hover animation and color)~~
 - ~~BUG: do not block GUI animations for automatic parsing while refresh pause is enabled; still block on manual Parse now~~
 - ~~BUG: confirm before removing the custom brand logo~~

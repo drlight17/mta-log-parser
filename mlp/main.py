@@ -64,6 +64,7 @@ if settings.mta not in _MATCHERS:
 match = compile_env_regex('PARSER_MATCH_REGEX', _MATCHERS[settings.mta])
 
 VALID_STATUS_CODES = ('sent', 'reject', 'deferred', 'bounced', 'multiple')
+COMPLETE_STATUS_CODES = ('sent', 'reject', 'deferred', 'bounced')
 
 
 class ObjectExists(Exception):
@@ -361,8 +362,14 @@ async def _import_phase():
     log.info('Total of %d message entries', len(msg_list))
 
     save_list = []
+    skipped_incomplete = 0
     for m in msg_list:
         try:
+            # Queue data is only complete once a final delivery status is logged
+            if (m.get('status') or {}).get('code') not in COMPLETE_STATUS_CODES:
+                log.info('Deferred incomplete queue %s (no final status)', m.get('id'))
+                skipped_incomplete += 1
+                continue
             m = _prepare_message(m)
             if m is None:
                 continue
@@ -373,6 +380,9 @@ async def _import_phase():
             save_list.append(save_obj('sent_mail', m, primary='id', onconflict=OnConflict.UPDATE))
         except Exception:
             log.exception('Error while preparing email %s', m)
+
+    if skipped_incomplete:
+        log.info('Deferred %d incomplete message(s) without a final status', skipped_incomplete)
 
     log.info('Saving %d message entries', len(save_list))
     results = await asyncio.gather(*save_list, return_exceptions=True)
