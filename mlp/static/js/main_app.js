@@ -1463,7 +1463,7 @@ const app = Vue.createApp({
                 return null;
             }
         },
-        multiple_process_view(array,object,mode) {
+        multiple_process_view(array,object,mode,popup_position) {
             // check parent type
 
             parent = $(object).parent()
@@ -1478,13 +1478,15 @@ const app = Vue.createApp({
             }
             var counter = 1;
             for (const element of array) {
-
+                var txt;
+                var txt_alias;
 
                 if (typeof element === 'object' && element !== null) {
-                    var txt = document.createTextNode(element['mail_to']);
-                    var txt_alias = element['mail_to_alias'];
+                    txt = document.createTextNode(element['mail_to']);
+                    txt_alias = element['mail_to_alias'];
                 } else {
-                    var txt = document.createTextNode(element);
+                    txt = document.createTextNode(element);
+                    txt_alias = undefined;
                 }
 
                 let span = document.createElement('span');
@@ -1507,7 +1509,7 @@ const app = Vue.createApp({
                 } else {
                     text = this.localeData.filters.filter_link_tip
                 }
-                window.app.bindMailtoFilterClick(tooltip);
+                window.app.bindMailtoFilterClick(tooltip, false, true);
                 //if ((mode == 1) && (!(window.matchMedia('(max-width: 767px)').matches))) {
                 if ((mode == 1) && (!(window.app.is_mobile))) {
 
@@ -1547,7 +1549,7 @@ const app = Vue.createApp({
                             on    : 'hover',
                             inline: true,
                             hoverable: true,
-                            position: 'top center',
+                            position: popup_position || 'top center',
                             variation: variation,
                             //distanceAway: -7
                         });
@@ -1580,10 +1582,10 @@ const app = Vue.createApp({
             }
             return object
         },
-        bindMailtoFilterClick (object,is_multiple) {
-            $(object).on("click", function(e){
+        bindMailtoFilterClick (object,is_multiple,force) {
+            $(object).off('click.mailtofilter').on('click.mailtofilter', function(e){
                 var multiple;
-                if (!($('#mail-modal').is(':visible'))) {
+                if (force || !($('#mail-modal').is(':visible'))) {
                     if (is_multiple) {
                         multiple = window.app.returnAllowedString(e.target.innerText.replace(/[\[\]']+/g,''))
                         // Use regex to match period followed by any whitespace characters
@@ -1599,12 +1601,101 @@ const app = Vue.createApp({
                     }
 
                    // multiple = window.app.returnAllowedString(e.target.innerText.replace(/[\[\]']+/g,'')).replace('*', '').trim()
+                    if (force && $('#mail-modal').modal('is active')) {
+                        $('#mail-modal').modal('hide');
+                    }
                     window.app.search = multiple;
                     window.app.search_by = 'mail_to';
                     e.stopPropagation();
                     window.app.debounce_emails(true);
                 }
             })
+        },
+        bind_modal_filter_links() {
+            var tip = this.localeData.filters.filter_link_tip !== undefined ? this.localeData.filters.filter_link_tip : this.fallbackLocaleData.filters.filter_link_tip;
+            var locale = this.localeData.emails_list || {};
+            var fallback = this.fallbackLocaleData.emails_list || {};
+            var labels = {
+                id: 'queue_id',
+                timestamp: 'timestamp',
+                status: 'status_code',
+                mail_from: 'mail_from',
+                mail_to: 'mail_to',
+                subject: 'subject',
+                client: 'client',
+                relay: 'relay'
+            };
+            var label_for = function (field) {
+                var key = labels[field] || field;
+                return locale[key] !== undefined ? locale[key] : fallback[key];
+            };
+            var title_for = function (field) {
+                return tip + " «" + label_for(field) + "»";
+            };
+
+            var $meta = $('#email-metadata');
+
+            $meta.find('[data-metadata-search]').each(function () {
+                var $value = $(this);
+                var field = $value.data('metadata-search');
+                $value.attr('title', title_for(field))
+                    .off('click.metadatafilter')
+                    .on('click.metadatafilter', function (e) {
+                        e.stopPropagation();
+                        $('#mail-modal').modal('hide');
+                        window.app.search = window.app.returnAllowedString($value.text()).trim();
+                        window.app.search_by = field;
+                        window.app.debounce_emails(true);
+                    });
+            });
+
+            var $timestamp = $meta.find('[data-metadata-date="timestamp"]');
+            $timestamp.attr('title', title_for('timestamp'))
+                .off('click.metadatafilter')
+                .on('click.metadatafilter', function (e) {
+                    e.stopPropagation();
+                    $('#mail-modal').modal('hide');
+                    var value = window.app.returnAllowedString($timestamp.text());
+                    window.app.date_filter__gt = value;
+                    window.app.date_filter__lt = value;
+                    window.app.debounce_emails(true);
+                });
+
+            var $status = $('#status_code');
+            $status.attr('title', title_for('status'))
+                .off('click.metadatafilter')
+                .on('click.metadatafilter', function (e) {
+                    e.stopPropagation();
+                    $('#mail-modal').modal('hide');
+                    window.app.status_filter = window.app.returnAllowedString(window.app.msg.status.code);
+                    window.app.debounce_emails(true);
+                });
+
+            var $mail_to = $('#mail_to_details');
+            if ($mail_to.length) {
+                var $recipients = $mail_to.find('span.multiple');
+                if ($recipients.length > 0) {
+                    $mail_to.attr('title', title_for('mail_to'));
+                    $recipients.each(function () {
+                        window.app.bindMailtoFilterClick($(this), true, true);
+                    });
+                } else {
+                    $recipients = $mail_to.find('.multiple_with_aliases span');
+                    if ($recipients.length > 0) {
+                        $recipients.each(function () {
+                            $(this).attr('title', title_for('mail_to'));
+                            window.app.bindMailtoFilterClick($(this), true, true);
+                        });
+                    } else {
+                        var $single = $mail_to.find('span').first();
+                        if ($single.length === 0) {
+                            $single = $mail_to;
+                        }
+                        $single.attr('title', title_for('mail_to'));
+                        window.app.bindMailtoFilterClick($single, false, true);
+                    }
+                }
+            }
         },
         addFilterLink(element) {
             $td = element.find('td');
@@ -2447,8 +2538,12 @@ const app = Vue.createApp({
                 }
                 
                 object = $('#email-metadata #mail_to_details')
-                if (window.app.multiple_check(object) !== null) {
-                    window.app.multiple_process_view(window.app.multiple_check(object), object,2)
+                // Rebuild from the current message so manual recipient rendering never goes stale.
+                object.empty();
+                var mailto_value = $('<span>').text(window.app.msg.mail_to);
+                object.append(mailto_value);
+                if (window.app.multiple_check(mailto_value) !== null) {
+                    window.app.multiple_process_view(window.app.multiple_check(mailto_value), mailto_value,1,'top left')
                 }
                 window.app.multiple_status_localize($('#email-metadata code'));
 
@@ -2471,6 +2566,7 @@ const app = Vue.createApp({
 
                 // status localize
                 $('#email-metadata #status_code').text(window.app.status_localize($('#email-metadata #status_code'),0))
+                window.app.bind_modal_filter_links();
             });
         },
         change_modal_page(target_page, key, transition, open_last) {

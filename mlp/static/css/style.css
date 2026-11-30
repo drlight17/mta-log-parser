@@ -785,6 +785,9 @@ button:not(.navi), #footer {
   --bg-h: 1px;
     background: linear-gradient(0deg, black, black) no-repeat left bottom / 6px var(--bg-h);
   transition: background-size .2s;
+  cursor: pointer;
+  align-self: flex-start;
+  max-width: 100%;
 }
 
 .filter_linked span/*:not(.multiple)*/:where(:hover, :focus-visible) {

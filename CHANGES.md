@@ -1,4 +1,6 @@
 Ver. 2.0.0
+- ~~BUG: stop recipient aliases from leaking to later recipients in multi-recipient queues; each alias popup stays with its own recipient~~
+- ~~NEW: make mail metadata modal values clickable filter links matching the emails table actions, with a pointer cursor, clickable alias popups and left-aligned modal popups; underline only the link text~~
 - ~~NEW: keep mail modal next/previous and first/last navigation moving across table pages, opening the corresponding first/last message~~
 - ~~NEW: default new text filters and unspecified filter modes to OR matching~~
 - ~~NEW: animate adding/removing text filter rows with the same fade-down transition as the stats charts~~

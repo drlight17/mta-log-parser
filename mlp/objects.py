@@ -91,9 +91,14 @@ class PostfixMessage(Dictable):
         return self.lines[-1].timestamp if self.lines else self.timestamp
 
     def merge(self, dicdata: dict):
+        previous_mail_to = self.mail_to
         for k, v in dicdata.items():
             if hasattr(self, k):
                 setattr(self, k, v)
+        # Do not keep an alias from a previous recipient when the recipient changes.
+        if ('mail_to' in dicdata and 'mail_to_alias' not in dicdata
+                and dicdata['mail_to'] != previous_mail_to):
+            self.mail_to_alias = {}
 
     def clean_dict(self, convert_time=str) -> dict:
         data = dict(self)

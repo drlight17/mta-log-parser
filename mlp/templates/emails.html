@@ -287,12 +287,12 @@
                     <tr>
                         <td v-if="localeData.emails_list.timestamp"><i class="clock icon"></i> [[ localeData.emails_list.timestamp ]]</td>
                         <td v-else><i class="clock icon"></i> [[ fallbackLocaleData.emails_list.timestamp ]]</td>
-                        <td>[[ msg.timestamp ]]</td>
+                        <td class="filter_linked"><span data-metadata-date="timestamp">[[ msg.timestamp ]]</span></td>
                     </tr>
                     <tr>
                         <td v-if="localeData.emails_list.queue_id"><i class="stream icon"></i> [[ localeData.emails_list.queue_id ]]</td>
                         <td v-else><i class="stream icon"></i> [[ fallbackLocaleData.emails_list.queue_id ]]</td>
-                        <td>[[ msg.id ]]</td>
+                        <td class="filter_linked"><span data-metadata-search="id">[[ msg.id ]]</span></td>
                     </tr>
                     <tr>
                         <td v-if="localeData.emails_list.message_id"><i class="file alternate icon"></i> [[ localeData.emails_list.message_id ]]</td>
@@ -307,17 +307,17 @@
                     <tr>
                         <td v-if="localeData.emails_list.mail_from"><i class="address card icon"></i> [[ localeData.emails_list.mail_from ]]</td>
                         <td v-else><i class="address card icon"></i> [[ fallbackLocaleData.emails_list.mail_from ]]</td>
-                        <td>[[ msg.mail_from ]]</td>
+                        <td class="filter_linked"><span data-metadata-search="mail_from">[[ msg.mail_from ]]</span></td>
                     </tr>
                     <tr>
                         <td v-if="localeData.emails_list.mail_to"><i class="address card outline icon"></i> [[ localeData.emails_list.mail_to ]]</td>
                         <td v-else><i class="address card outline icon"></i> [[ fallbackLocaleData.emails_list.mail_to ]]</td>
-                        <td id="mail_to_details">[[ msg.mail_to ]]</td>
+                        <td id="mail_to_details" class="filter_linked"><span>[[ msg.mail_to ]]</span></td>
                     </tr>
                     <tr>
                         <td v-if="localeData.emails_list.subject"><i class="terminal icon"></i> [[ localeData.emails_list.subject ]]</td>
                         <td v-else><i class="terminal icon"></i> [[ fallbackLocaleData.emails_list.subject ]]</td>
-                        <td>[[ msg.subject ]]</td>
+                        <td class="filter_linked"><span data-metadata-search="subject">[[ msg.subject ]]</span></td>
                     </tr>
                      <tr>
                         <td v-if="localeData.emails_list.size"><i class="hdd icon"></i> [[ localeData.emails_list.size ]]</td>
@@ -327,7 +327,7 @@
                     <tr>
                         <td v-if="localeData.emails_list.status"><i class="archive icon"></i> [[ localeData.emails_list.status ]]</td>
                         <td v-else><i class="archive icon"></i> [[ fallbackLocaleData.emails_list.status ]]</td>
-                        <td class="max-70">
+                        <td class="max-70 filter_linked">
                             <strong v-if="localeData.emails_list.status_code">[[ localeData.emails_list.status_code ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_code ]]:</strong>&nbsp;<span id="status_code"> [[ msg.status.code ]] </span><br/>
                             <strong v-if="localeData.emails_list.status_message">[[ localeData.emails_list.status_message ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_message ]]:</strong><br/>
                             <code>[[ msg.status.message ]]</code>
@@ -336,17 +336,17 @@
                     <tr>
                         <td v-if="localeData.emails_list.client"><i class="desktop icon"></i> [[ localeData.emails_list.client ]]</td>
                         <td v-else><i class="desktop icon"></i> [[ fallbackLocaleData.emails_list.client ]]</td>
-                        <td>
-                            <strong v-if="localeData.emails_list.host">[[ localeData.emails_list.host ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.host ]]:</strong> [[ msg.client.host ]] <br/>
-                            <strong v-if="localeData.emails_list.ip">[[ localeData.emails_list.ip ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.ip ]]:</strong> [[ msg.client.ip ]]
+                        <td class="filter_linked">
+                            <strong v-if="localeData.emails_list.host">[[ localeData.emails_list.host ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.host ]]:</strong> <span data-metadata-search="client">[[ msg.client.host ]]</span> <br/>
+                            <strong v-if="localeData.emails_list.ip">[[ localeData.emails_list.ip ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.ip ]]:</strong> <span data-metadata-search="client">[[ msg.client.ip ]]</span>
                         </td>
                     </tr>
                     <tr>
                         <td v-if="localeData.emails_list.relay"><i class="server icon"></i> [[ localeData.emails_list.relay ]]</td>
                         <td v-else><i class="server icon"></i> [[ fallbackLocaleData.emails_list.relay ]]</td>
-                        <td>
-                            <strong v-if="localeData.emails_list.host">[[ localeData.emails_list.host ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.host ]]:</strong> [[ msg.relay.host ]] <br/>
-                            <strong v-if="localeData.emails_list.ip">[[ localeData.emails_list.ip ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.ip ]]:</strong> [[msg.relay.ip]]<span v-if="msg.relay.port">:[[ msg.relay.port ]]</span>
+                        <td class="filter_linked">
+                            <strong v-if="localeData.emails_list.host">[[ localeData.emails_list.host ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.host ]]:</strong> <span data-metadata-search="relay">[[ msg.relay.host ]]</span> <br/>
+                            <strong v-if="localeData.emails_list.ip">[[ localeData.emails_list.ip ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.ip ]]:</strong> <span data-metadata-search="relay">[[msg.relay.ip]]</span><span v-if="msg.relay.port">:[[ msg.relay.port ]]</span>
                         </td>
                     </tr>
                 </tbody>
