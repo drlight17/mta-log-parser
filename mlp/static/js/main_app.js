@@ -1241,30 +1241,79 @@ const app = Vue.createApp({
             }
             return host || address;
         },
-        callResizableTableColumns($found_table) {
-
-            // cleanup before colResizable() call
-            if ($('.JCLRgrips').length > 0) {
-                $found_table.colResizable({ 
-                    disable : true,
-                    flush: true
-                });
-                $('.JCLRgrips').remove();
+        ensureResizableColgroup($table) {
+            var columns = $table.find('thead th:visible').length;
+            var $colgroup = $table.children('colgroup.resizer-colgroup');
+            if ($colgroup.length === 1 && $colgroup.children('col').length === columns) {
+                return;
             }
+            $table.children('colgroup.resizer-colgroup').remove();
+            var colgroup = document.createElement('colgroup');
+            colgroup.className = 'resizer-colgroup';
+            for (var i = 0; i < columns; i++) {
+                colgroup.appendChild(document.createElement('col'));
+            }
+            $table.prepend(colgroup);
+        },
+        resizableTableReady($table) {
+            var columns = $table.find('thead th:visible').length;
+            var $colgroup = $table.children('colgroup.resizer-colgroup');
+            return $table.hasClass('JColResizer')
+                && ($('.JCLRgrips').length > 0)
+                && ($colgroup.length === 1)
+                && ($colgroup.children('col').length === columns);
+        },
+        resetResizableTableColumns($found_table) {
+            if (this.resizable_init_timer) {
+                clearTimeout(this.resizable_init_timer);
+                this.resizable_init_timer = null;
+            }
+            if (($('.JCLRgrips').length > 0) || $found_table.hasClass('JColResizer')) {
+                try {
+                    $found_table.colResizable({
+                        disable: true,
+                        flush: true
+                    });
+                } catch (e) {
+                    // ignore partial/old plugin state
+                }
+            }
+            $('.JCLRgrips').remove();
+            $found_table.children('colgroup.resizer-colgroup').remove();
+            $(document).off('.JColResizer');
+        },
+        callResizableTableColumns($found_table) {
+            this.resetResizableTableColumns($found_table);
+            $found_table.addClass('resizable');
+
             // dirty timeout for correct table width set
-            setTimeout(() => {
-                $found_table.colResizable({
+            this.resizable_init_timer = setTimeout(() => {
+                this.resizable_init_timer = null;
+                var $table = $('.emails-list');
+                if (!$table.length || !document.contains($table[0]) || !$table.is(':visible')) {
+                    return;
+                }
+                if ($table[0] !== $found_table[0]) {
+                    this.resetResizableTableColumns($table);
+                    $table.addClass('resizable');
+                } else if (this.resizableTableReady($table)) {
+                    return;
+                }
+                this.ensureResizableColgroup($table);
+                $table.colResizable({
                     postbackSafe: true,
                     liveDrag:true,
                     useLocalStorage: true,
                     minWidth: 60
                 });
+                // to fix resizable handlers height
+                $('.JColResizer').css('max-height', $table.height());
             }, 600);
-            
 
-            // to fix resizable handlers height
-            $('.JColResizer').css('max-height', $found_table.height());
-
+        },
+        disableResizableTableColumns($found_table) {
+            this.resetResizableTableColumns($found_table);
+            $found_table.removeClass('resizable');
         },
         callSort(th) {
                 this.order = $(th).attr('id').split(' ').pop();
@@ -2171,7 +2220,9 @@ const app = Vue.createApp({
                                         if (this.settings.resizable) {
                                             // add class resizable
                                             $found_table.addClass('resizable');
-                                            this.callResizableTableColumns($found_table);
+                                            if (!this.resizableTableReady($found_table)) {
+                                                this.callResizableTableColumns($found_table);
+                                            }
 
                                             if (this.localeData.user_settings.resizable_title_tip == undefined) {
                                                 text = this.fallbackLocaleData.user_settings.resizable_title_tip
@@ -2188,8 +2239,7 @@ const app = Vue.createApp({
                                             thead.find('th').attr('title',text)
                                         } else {
                                             // cleanup if colResizable() was called earlier
-                                            $('.JCLRgrips').hide();
-                                            $found_table.removeClass('resizable');
+                                            this.disableResizableTableColumns($found_table);
                                         }
 
                                         thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function(e) {
@@ -2688,6 +2738,20 @@ const app = Vue.createApp({
             sort_column.css('background-color', this.settings.status_color['sorted']);
             $('.emails-list tr:nth-child(n) td:nth-child('+(sort_column.index()+1)+')').each(function (i, obj) {
                 $(obj).css('background-color', window.app.settings.status_color['sorted']);
+            });
+
+            if (this.settings.resizable) {
+                $found_table.addClass('resizable');
+                if (!this.resizableTableReady($found_table)) {
+                    this.callResizableTableColumns($found_table);
+                }
+            } else {
+                this.disableResizableTableColumns($found_table);
+            }
+
+            thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function (e) {
+                window.app.open_columns_menu(e, $(this).closest('table'));
+                return false;
             });
 
             this.addFilterLink($found_table);
