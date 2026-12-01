@@ -290,7 +290,13 @@ async def import_log(logfile: str) -> Dict[str, object]:
             return
 
         try:
-            dtime = moment.date(dtime, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+            parsed_date = moment.date(dtime, settings.datetime_format).date
+            if parsed_date.tzinfo is None:
+                if re.search(r'\b(?:GMT|UTC)\b', line[:max(settings.datetime_input_length, 80)], re.IGNORECASE):
+                    parsed_date = parsed_date.replace(tzinfo=timezone.utc)
+                else:
+                    parsed_date = settings.log_timezone.localize(parsed_date)
+            dtime = parsed_date.astimezone(timezone.utc)
         except Exception:
             log.debug('Could not parse datetime from log line: %s', line.strip())
             return

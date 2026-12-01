@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~BUG: apply LOG_TIMEZONE to naive log timestamps, keep explicit GMT/UTC lines in UTC, and export TZ so tzlocal no longer warns about missing timezone configuration~~
 - ~~BUG: keep the remembered parse position unchanged when message preparation fails so those lines are retried~~
 - ~~BUG: drain rotated logs from their last remembered offset before the current file, with a pending-file queue, inode/content matching, gzip and copytruncate support, so no lines are lost during rotation~~
 - ~~NEW: optionally remember the log byte position between parser runs with PARSE_REMEMBER_POSITION (default false), parsing only new lines and logging resume/save actions~~

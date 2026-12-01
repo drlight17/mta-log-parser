@@ -59,7 +59,7 @@ nano .env
 # To build and run app with web GUI run
 docker-compose up -d
 
-# Containers use the host timezone via /etc/localtime, so backend log timestamps match the host clock.
+# Containers use the host timezone via /etc/localtime. Set LOG_TIMEZONE (e.g. Europe/Moscow) to interpret log timestamps that have no explicit GMT/UTC zone; the parser stores normalized UTC timestamps.
 
 # To stop app with web GUI app run
 docker-compose down
