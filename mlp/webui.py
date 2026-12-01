@@ -456,11 +456,11 @@ class PageResult:
 async def api_auth():
     if 'admin' not in session or settings.ldap_connect:
         session['NOTIE_MESSAGE'] = "unauth"
-        return redirect(f'{PREFIX}/')
+        return jsonify({'error': 'unauthorized'}), 401
 
-    auth_response = await _require_auth()
-    if auth_response:
-        return auth_response
+    if await _require_auth():
+        session['NOTIE_MESSAGE'] = "unauth"
+        return jsonify({'error': 'unauthorized'}), 401
 
     r, conn, r_q = await get_rethink()
     r_q: rethinkdb.query
@@ -740,6 +740,10 @@ async def api_emails():
 
         /api/emails?status.code=bounced
 
+        Get emails with one of several statuses:
+
+        /api/emails?status_codes=sent,deferred
+
 
         Get emails older than or equal to ``2019-09-17 00:00:00`` but newer than 2019-09-10 00:00:00
 
@@ -839,7 +843,7 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
     if not frm:
         return query
 
-    skip_keys = ['limit', 'offset', 'page', '_', 'search', 'search_by', 'text_filters', 'text_filter_mode'] if not skip_keys else skip_keys
+    skip_keys = ['limit', 'offset', 'page', '_', 'search', 'search_by', 'text_filters', 'text_filter_mode', 'status_codes'] if not skip_keys else skip_keys
     timestamp_key = 'timestamp'
     fval_gt = ''
     fval_lt = ''
@@ -873,6 +877,17 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
                 fkey = fkey.replace('__gt', '')
                 fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
                 query = query.filter(lambda m: m[fkey] >= fval)
+
+    status_codes = frm.get('status_codes')
+    if status_codes:
+        status_codes = [
+            code.strip() for code in str(status_codes).split(',')
+            if code.strip() and code.strip() != 'NOFILTER'
+        ]
+        if status_codes:
+            query = query.filter(
+                lambda m: r_q.expr(status_codes).contains(m['status'].default({})['code'].default(''))
+            )
 
     equal = 'true'
     for fkey, fval in frm.items():
@@ -1118,7 +1133,11 @@ async def edit_user(u, p, mode):
 
 @app.errorhandler(404)
 async def handle_404(exc=None):
-    return await api.handle_error('NOT_FOUND', VERSION=VERSION, exc=exc)
+    if request.endpoint == 'static':
+        log.debug('Static file not found: %s', request.path)
+        return '', 404
+    log.debug('Page or API endpoint not found: %s', request.path)
+    return await api.handle_error('NOT_FOUND', VERSION=VERSION)
 
 
 @app.errorhandler(APIException)

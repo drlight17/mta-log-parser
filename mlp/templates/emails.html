@@ -99,22 +99,26 @@
                         </select>
                     </div>
                     <div class="four wide field">
-                        <select name="filter-email" id="filter-email" v-model="status_filter" class="ui selection dropdown">
-                            <option v-if="localeData.filters.status_filter_NOFILTER" value="NOFILTER" v-html="localeData.filters.status_filter_NOFILTER"></option>
-                            <option v-else value="NOFILTER" v-html="fallbackLocaleData.filters.status_filter_NOFILTER"></option>
-                            <option v-if="localeData.filters.status_filter_sent" value="sent" v-html="localeData.filters.status_filter_sent"></option>
-                            <option v-else value="sent" v-html="fallbackLocaleData.filters.status_filter_sent"></option>
-                            <option v-if="localeData.filters.status_filter_bounced" value="bounced" v-html="localeData.filters.status_filter_bounced"></option>
-                            <option v-else value="bounced" v-html="fallbackLocaleData.filters.status_filter_bounced"></option>
-                            <option v-if="localeData.filters.status_filter_deferred" value="deferred" v-html="localeData.filters.status_filter_deferred"></option>
-                            <option v-else value="deferred" v-html="fallbackLocaleData.filters.status_filter_deferred"></option>
-                            <option v-if="localeData.filters.status_filter_reject" value="reject" v-html="localeData.filters.status_filter_reject"></option>
-                            <option v-else value="reject" v-html="fallbackLocaleData.filters.status_filter_reject"></option>
-                            <option v-if="localeData.filters.status_filter_multiple" value="multiple" v-html="localeData.filters.status_filter_multiple"></option>
-                            <option v-else value="multiple" v-html="fallbackLocaleData.filters.status_filter_multiple"></option>
-                            <option v-if="localeData.filters.status_filter_unknown" value="unknown" v-html="localeData.filters.status_filter_unknown"></option>
-                            <option v-else value="unknown" v-html="fallbackLocaleData.filters.status_filter_unknown"></option>
-                        </select>
+                        <div class="ui selection dropdown" id="filter-email" :class="{ active: status_menu_open }" :style="status_filter_control_style()" @click.stop="status_menu_open = !status_menu_open">
+                            <span class="text" v-html="status_filter_text()"></span>
+                            <i class="ui chevron icon small" :class="{ down: !status_menu_open, up: status_menu_open }"></i>
+                            <div class="menu" @click.stop>
+                                <div class="item" :class="{ active: status_filter === 'NOFILTER' }" :style="status_color_style('NOFILTER')" @click.stop="status_filter = 'NOFILTER'">
+                                    <div class="ui toggle checkbox">
+                                        <input type="checkbox" :checked="status_filter === 'NOFILTER'">
+                                        <label></label>
+                                    </div>
+                                    <span v-if="localeData.filters.status_filter_NOFILTER" v-html="localeData.filters.status_filter_NOFILTER"></span><span v-else v-html="fallbackLocaleData.filters.status_filter_NOFILTER"></span>
+                                </div>
+                                <div class="item" v-for="code in ['sent', 'bounced', 'deferred', 'reject', 'multiple', 'unknown']" :key="code" :class="{ active: is_status_selected(code) }" :style="status_color_style(code)" @click.stop="toggle_status_filter(code)">
+                                    <div class="ui toggle checkbox">
+                                        <input type="checkbox" :checked="is_status_selected(code)">
+                                        <label></label>
+                                    </div>
+                                    <span v-html="status_filter_label(code)"></span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <!--<div class="field">
                         <button @click="resetTextStatusFilters()" class="ui button grey" v-bind:disabled="!isDisabledText">Reset</button>

@@ -508,7 +508,45 @@ summary {
 /*change notification z-index and fix of notie blurring when modal blur is on in firefox*/
 .notie-alert {
     z-index: 1002!important;
+}
+
+/* keep every notie type (alerts, select/confirm/input dialogs) crisp above blurred modals */
+.notie-container {
+    z-index: 1002!important;
     filter: initial!important;
+}
+
+#notie-overlay {
+    z-index: 1001!important;
+    filter: initial!important;
+}
+
+#app.blur-enabled.notie-dialog-open > :not(.notie-container):not(#notie-overlay):not(.dimmer):not(.popup) {
+    filter: blur(5px) grayscale(.7);
+    transition: .8s filter ease;
+}
+
+#app.blur-enabled #notie-overlay {
+    -webkit-backdrop-filter: blur(5px) grayscale(.7);
+    backdrop-filter: blur(5px) grayscale(.7);
+}
+
+#app.dark #notie-overlay {
+    background-color: rgba(27, 28, 29, .75)!important;
+}
+
+#app.dark .notie-container > .notie-textbox {
+    background-color: #1b1c1d!important;
+    color: white;
+}
+
+#app.dark .notie-container .notie-input-field {
+    background-color: #2b2c2d;
+    color: white;
+}
+
+#app.dark .notie-container .notie-background-neutral {
+    background-color: #545454;
 }
 
 /*fix sematicui paddings
@@ -1487,6 +1525,80 @@ div.ui.menu.item.contextMenu.animate {
 
 /* Native selects must stay tappable: Semantic UI disables user selection on .ui.dropdown,
    which prevents the native picker from opening on narrow/touch layouts. */
+#filter-email {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+#filter-email .text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#filter-email > .icon {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+}
+
+#filter-email.active .menu {
+    display: block;
+}
+
+#filter-email .menu {
+    width: fit-content;
+    max-width: 100vw;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+#filter-email .menu .item {
+    display: flex;
+    align-items: center;
+    gap: .5em;
+    white-space: normal;
+    word-break: break-word;
+}
+
+#filter-email .menu .item .ui.toggle.checkbox {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+#filter-email .menu .item .ui.toggle.checkbox label {
+    min-height: 1.5rem;
+    padding-left: 3.5rem;
+}
+
+#filter-email > div > div > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#app.dark #filter-email {
+    background-color: #696969;
+    color: white;
+    padding-left: .4em !important;
+}
+
+#app.dark #filter-email .menu {
+    background: #1b1c1d;
+    border-color: rgba(255, 255, 255, .15);
+}
+
+#app.dark #filter-email .menu .item {
+    color: white;
+}
+
 #app select.ui.selection.dropdown {
     -webkit-appearance: menulist;
     appearance: auto;

@@ -1,4 +1,11 @@
 Ver. 2.0.0
+- ~~BUG: restore the localized loading label alongside the single boot spinner~~
+- ~~BUG: use one persistent boot spinner with an opaque theme-aware overlay, a short hide debounce and ease-in-out fade transitions, preventing mismatched loading circles and unstyled footer flashes~~
+- ~~BUG: apply the configured background blur to Notie dialogs such as export, matching the other GUI modals~~
+- ~~BUG: keep every notie alert and dialog (including export) crisp above blurred modals and theme notie overlays/inputs for dark mode~~
+- ~~BUG: stop treating expected static-file and unknown-URL 404 responses as warning-level errors with tracebacks~~
+- ~~BUG: return 401 from /api/auth, force logout with stale storage cleanup on auth failures, and recover from corrupt locale cache without reload loops~~
+- ~~NEW: allow selecting multiple statuses in the status filter dropdown and mark clicked status metadata values; backend accepts comma-separated status_codes~~
 - ~~NEW: upgrade.sh downloads example.env from the latest GitHub tag, merges the existing .env with it while preserving configured values, backs up the old file, and adds new settings~~
 - ~~BUG: apply LOG_TIMEZONE to naive log timestamps, keep explicit GMT/UTC lines in UTC, and export TZ so tzlocal no longer warns about missing timezone configuration~~
 - ~~BUG: keep the remembered parse position unchanged when message preparation fails so those lines are retried~~

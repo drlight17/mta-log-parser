@@ -77,6 +77,7 @@ const app = Vue.createApp({
             text_filters: [],
             text_filter_key_seq: 0,
             status_filter: "NOFILTER",
+            status_menu_open: false,
             date_filter__gt: "",
             date_filter__lt: "",
             page: 1,
@@ -89,6 +90,9 @@ const app = Vue.createApp({
             index: 0,
             msg_length: 0,
             modal_page_loading: false,
+            force_logout_started: false,
+            boot_hide_timer: null,
+            boot_display_timer: null,
             settings: [],
             login: login,
             accounts: [],
@@ -134,7 +138,7 @@ const app = Vue.createApp({
                 })));
             }
             if (this.status_filter !== "NOFILTER") {
-                d['status.code'] = this.status_filter;
+                d['status_codes'] = this.status_filter;
             }
             if (this.date_filter__gt !== "") {
                 d['timestamp__gt'] = this.date_filter__gt;
@@ -284,6 +288,84 @@ const app = Vue.createApp({
         }
     },
     methods: {
+        normalize_status_filter(value) {
+            var valid = ['sent', 'bounced', 'deferred', 'reject', 'multiple', 'unknown'];
+            var codes = Array.isArray(value) ? value : String(value || '').split(',');
+            codes = codes.map(function (code) { return String(code).trim(); })
+                .filter(function (code, index, all) {
+                    return valid.indexOf(code) >= 0 && all.indexOf(code) === index;
+                });
+            return codes.length ? codes.join(',') : 'NOFILTER';
+        },
+        status_codes() {
+            if (!this.status_filter || this.status_filter === 'NOFILTER') {
+                return [];
+            }
+            return String(this.status_filter).split(',').filter(function (code) { return code; });
+        },
+        is_status_selected(code) {
+            return this.status_codes().indexOf(code) >= 0;
+        },
+        toggle_status_filter(code) {
+            var codes = this.status_codes();
+            var index = codes.indexOf(code);
+            if (index >= 0) {
+                codes.splice(index, 1);
+            } else {
+                codes.push(code);
+            }
+            this.status_filter = codes.length ? codes.join(',') : 'NOFILTER';
+        },
+        mark_status_filter(code) {
+            code = String(code || '').trim();
+            if (!code) {
+                return;
+            }
+            var codes = this.status_codes();
+            if (codes.indexOf(code) < 0) {
+                codes.push(code);
+                this.status_filter = codes.join(',');
+            }
+            this.status_menu_open = false;
+        },
+        status_filter_label(code) {
+            var key = 'status_filter_' + code;
+            var label = this.localeData.filters && this.localeData.filters[key] !== undefined
+                ? this.localeData.filters[key]
+                : (this.fallbackLocaleData.filters || {})[key];
+            return label !== undefined ? label : code;
+        },
+        status_filter_text() {
+            var codes = this.status_codes();
+            if (!codes.length) {
+                return this.status_filter_label('NOFILTER');
+            }
+            var self = this;
+            return codes.map(function (code) { return self.status_filter_label(code); }).join(', ');
+        },
+        status_color_style(code) {
+            if (!this.settings.colored) {
+                return {};
+            }
+            var status_colors = this.settings.status_color || {};
+            var color = status_colors[code];
+            if (!color) {
+                return {};
+            }
+            var text_color = 'black';
+            if (this.settings.dark) {
+                color = code !== 'NOFILTER'
+                    ? this.shadeColor(color, -40)
+                    : (status_colors.NOFILTER_dark || color);
+                text_color = 'white';
+            }
+            return {'background-color': color, 'color': text_color};
+        },
+        status_filter_control_style() {
+            var codes = this.status_codes();
+            var code = codes.length > 1 ? 'multiple' : (codes[0] || 'NOFILTER');
+            return this.status_color_style(code);
+        },
         debounce_emails: _.debounce(function(refresh) {
            this.loadEmails(refresh);
         }, 400),
@@ -822,7 +904,10 @@ const app = Vue.createApp({
             var total = null;
             while (true) {
                 var url = this.get_emails_url(page, limit);
-                var res = await fetch(url, {cache: 'no-store'}).then((response) => response.json());
+                var res = await fetch(url, {cache: 'no-store'}).then((response) => {
+                    window.app.handleAuthResponse(response);
+                    return response.json();
+                });
                 if (res.error || !res.result) {
                     throw new Error(res.error || 'Invalid export response');
                 }
@@ -969,51 +1054,86 @@ const app = Vue.createApp({
 
           //}
         },
+        set_boot_loader_text () {
+            var text = this.localeData.loading !== undefined
+                ? this.localeData.loading
+                : this.fallbackLocaleData.loading;
+            $('#boot-loader-text').html(text || '');
+        },
         async loadLocaleMessages () {
             const app = this;
+            const reloadOnce = function () {
+                try {
+                    if (window.sessionStorage.getItem('mlp_locale_reload')) {
+                        return false;
+                    }
+                    window.sessionStorage.setItem('mlp_locale_reload', '1');
+                } catch (e) {
+                    return false;
+                }
+                return true;
+            };
 
+            let fallback = null;
             if ('fallbackLocaleData' in window.localStorage) {
-                this.fallbackLocaleData = JSON.parse(window.localStorage['fallbackLocaleData']);
+                try {
+                    fallback = JSON.parse(window.localStorage['fallbackLocaleData']);
+                } catch (e) {
+                    window.localStorage.removeItem('fallbackLocaleData');
+                }
+            }
+            if (fallback && Object.keys(fallback).length > 0) {
+                this.fallbackLocaleData = fallback;
             } else {
                 await $.getJSON(path_prefix + "/static/locales/en.json")
                     .done(function(json_data_fallback) {
-                    window.localStorage.setItem("fallbackLocaleData", JSON.stringify(json_data_fallback));
+                        window.localStorage.setItem("fallbackLocaleData", JSON.stringify(json_data_fallback));
+                        app.fallbackLocaleData = json_data_fallback;
                     })
-                    // set fallback if no locales could be fetched
-                    .fail(function(json_data_fallback) {
+                    .fail(function() {
                         text = "Error! No locales were loaded (maybe locales directory is empty)! Check console log for details and fix all errors!";
                         notie.alert({type: 'error', text: text, stay: true});
                         $("#login").append('<button onClick="window.location.reload();" class="ui button primary refresh-button"><i class="sync icon"></i> Reload page</button>');
                         $(".logo").hide();
                         $('#user-settings').hide();
-                        //document.write("Error! No locales weren't loaded (maybe locales directory is empty)! Check console log for details and fix all errors!");
                         app.toggleLoading(false);
-                    })
+                    });
             }
-            
+
+            let locale = null;
             if ('localeData' in window.localStorage) {
-                this.localeData = JSON.parse(window.localStorage['localeData']);
+                try {
+                    locale = JSON.parse(window.localStorage['localeData']);
+                } catch (e) {
+                    window.localStorage.removeItem('localeData');
+                }
+            }
+            if (locale && Object.keys(locale).length > 0) {
+                this.localeData = locale;
             } else {
-                await $.getJSON(path_prefix + "/static/locales/"+this.settings.locale+".json")
+                await $.getJSON(path_prefix + "/static/locales/" + this.settings.locale + ".json")
                     .done(function(json_data) {
                         window.localStorage.setItem("localeData", JSON.stringify(json_data));
+                        app.localeData = json_data;
                         $(".logo").hide();
                         $('#user-settings').hide();
-                        //setTimeout(() => location.reload(), 1000);
-                        location.reload();
+                        if (reloadOnce()) {
+                            location.reload();
+                        }
                     })
-                    // set fallback en locale if no current browser locale is supported
-                    .fail(function(json_data) {                        
-                        window.localStorage.setItem("localeData", window.localStorage['fallbackLocaleData']);
+                    .fail(function() {
+                        window.localStorage.setItem("localeData", JSON.stringify(app.fallbackLocaleData));
                         window.localStorage.setItem("locale", "en");
                         window.localStorage.setItem("falled_back", true);
+                        app.localeData = app.fallbackLocaleData;
                         $(".logo").hide();
                         $('#user-settings').hide();
-                        //setTimeout(() => location.reload(), 1000);
-                        location.reload()
-                    })
-
+                        if (reloadOnce()) {
+                            location.reload();
+                        }
+                    });
             }
+            this.set_boot_loader_text();
         },
         // for coloring
         shadeColor(color, percent) {
@@ -1869,7 +1989,7 @@ const app = Vue.createApp({
                     .on('click.metadatafilter', function (e) {
                         e.stopPropagation();
                         $('#mail-modal').modal('hide');
-                        window.app.status_filter = window.app.returnAllowedString($code.attr('data-status-code'));
+                        window.app.mark_status_filter(window.app.returnAllowedString($code.attr('data-status-code')));
                         window.app.debounce_emails(true);
                     });
             });
@@ -1927,7 +2047,7 @@ const app = Vue.createApp({
                     object.text(window.app.status_localize(object,0));
 
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.status_filter = window.app.returnAllowedString($(obj).find('span').attr('class'));
+                        window.app.mark_status_filter(window.app.returnAllowedString($(obj).find('span').attr('class')));
                         e.stopPropagation();
                         window.app.debounce_emails(true);
                     })
@@ -2025,16 +2145,37 @@ const app = Vue.createApp({
             $('.hide-sticky-header-button i').toggleClass('down', collapsed).toggleClass('up', !collapsed);
         },
         toggleLoading(state) {
+            var $boot = $('#boot-loader');
+            if (this.boot_hide_timer) {
+                clearTimeout(this.boot_hide_timer);
+                this.boot_hide_timer = null;
+            }
+            if (this.boot_display_timer) {
+                clearTimeout(this.boot_display_timer);
+                this.boot_display_timer = null;
+            }
             if (state) {
                 $('body').removeClass('scrolling');
                 this.loading = true;
                 $("#main-wrapper").hide();
                 var isDark = (window.localStorage['dark'] === 'true');
+                $boot.css('display', 'flex');
+                // force a frame so showing a previously faded loader can transition in
+                void $boot[0].offsetWidth;
+                $boot.removeClass('boot-loader-hidden');
                 $('#loading-modal').modal({closable: false,blurring: this.settings.blurring,inverted: !isDark}).modal('show');
             } else {
                 $('#loading-modal').modal('hide');
                 $("#main-wrapper").show()
                 this.loading = false;
+                this.boot_hide_timer = setTimeout(() => {
+                    this.boot_hide_timer = null;
+                    $boot.addClass('boot-loader-hidden');
+                    this.boot_display_timer = setTimeout(() => {
+                        this.boot_display_timer = null;
+                        $boot.hide();
+                    }, 300);
+                }, 300);
                 //$('body').addClass('scrolling');
             }
         },
@@ -2075,13 +2216,20 @@ const app = Vue.createApp({
         },
         loadAccounts() {
             var url = base_url2;
-            var no_results = false;
 
-            return fetch(url).then(function (response) {
+            return fetch(url, {cache: 'no-store'}).then((response) => {
+                this.handleAuthResponse(response);
+                var contentType = response.headers.get('content-type') || '';
+                if (!response.ok || contentType.indexOf('application/json') < 0) {
+                    this.forceLogout();
+                    throw new Error('invalid auth response');
+                }
                 return response.json();
             }).then((res) => {
                 this.accounts = res;
-            })
+            }).catch((err) => {
+                console.error('Unable to load accounts:', err);
+            });
 
         },
         validation(skip) {
@@ -2265,7 +2413,8 @@ const app = Vue.createApp({
                     if (this.path_page == 2) {
                         element = $('#emails-list')[0];
 
-                        return fetch(url, {cache: 'no-store'}).then(function (response) {
+                        return fetch(url, {cache: 'no-store'}).then((response) => {
+                            window.app.handleAuthResponse(response);
                             return response.json();
                         }).then((res) => {
                                 this.emails = this.prepare_emails(res['result']);
@@ -2397,34 +2546,15 @@ const app = Vue.createApp({
                                     }
 
                                     if (this.settings.colored) {
-                                        var filter_email = $('#filter-email');
-
                                         for (let x in this.settings.status_color) {
                                             var color = this.settings.status_color[x];
-                                            var text_color = "black";
-
-                                            // coloring based on dark mode
                                             if (this.settings.dark) {
-                                                if (x != 'NOFILTER') {
-                                                    color = this.shadeColor(color,-40);
-                                                } else {
-                                                    color = this.settings.status_color.NOFILTER_dark;
-                                                }
-                                                text_color = "white";
+                                                color = x != 'NOFILTER'
+                                                    ? this.shadeColor(color,-40)
+                                                    : this.settings.status_color.NOFILTER_dark;
                                             }
-
                                             $found_table.find('td.status:contains("'+x+'")').closest('tr').css('background-color',color);
-
-                                            $('#filter-email option[value="'+x+'"]').css({'background-color':color, 'color': text_color});
-                                        } 
-
-                                        // coloring current selected option
-
-                                        filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
-                                        filter_email.one('change', function () {
-                                            filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
-                                        });
-
+                                        }
                                     }
                                     // styling sorted column
                                     var sort_column = thead.find('th.asc, th.desc');
@@ -2561,6 +2691,27 @@ const app = Vue.createApp({
                 this.maybe_show_donate();
             });
             
+        },
+        handleAuthResponse(response) {
+            if (response.status === 401 || response.redirected) {
+                this.forceLogout();
+                throw new Error('unauthorized');
+            }
+            return response;
+        },
+        forceLogout() {
+            if (this.force_logout_started) {
+                return;
+            }
+            this.force_logout_started = true;
+            try {
+                window.localStorage.clear();
+                window.sessionStorage.clear();
+            } catch (e) {
+                // ignore storage access errors
+            }
+            this.clear_cookies();
+            window.location = path_prefix + '/logout';
         },
         logout() {
             // keep locale and mode settings
@@ -2786,7 +2937,8 @@ const app = Vue.createApp({
             }
             this.modal_page_loading = true;
             var url = this.get_emails_url(target_page, this.settings.page_limit);
-            fetch(url, {cache: 'no-store'}).then(function (response) {
+            fetch(url, {cache: 'no-store'}).then((response) => {
+                window.app.handleAuthResponse(response);
                 return response.json();
             }).then((res) => {
                 var list = this.prepare_emails(res['result']);
@@ -2847,28 +2999,14 @@ const app = Vue.createApp({
             }
 
             if (this.settings.colored) {
-                var filter_email = $('#filter-email');
-
                 for (let x in this.settings.status_color) {
                     var color = this.settings.status_color[x];
-                    var text_color = "black";
                     if (this.settings.dark) {
-                        if (x != 'NOFILTER') {
-                            color = this.shadeColor(color,-40);
-                        } else {
-                            color = this.settings.status_color.NOFILTER_dark;
-                        }
-                        text_color = "white";
+                        color = x != 'NOFILTER'
+                            ? this.shadeColor(color,-40)
+                            : this.settings.status_color.NOFILTER_dark;
                     }
                     $found_table.find('td.status:contains("'+x+'")').closest('tr').css('background-color',color);
-                    $('#filter-email option[value="'+x+'"]').css({'background-color':color, 'color': text_color});
-                }
-
-                if (filter_email.length) {
-                    filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
-                    filter_email.one('change', function () {
-                        filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
-                    });
                 }
             }
 
@@ -2937,7 +3075,8 @@ const app = Vue.createApp({
                 this.search = window.localStorage['saved_filters.search'];
             }
             if ('saved_filters.status_filter' in window.localStorage) {
-                this.status_filter = window.localStorage['saved_filters.status_filter'];
+                var saved_status = window.localStorage['saved_filters.status_filter'];
+                this.status_filter = this.normalize_status_filter(saved_status);
             }
             if ('saved_filters.search_by' in window.localStorage) {
                 this.search_by = window.localStorage['saved_filters.search_by'];
@@ -2986,6 +3125,7 @@ const app = Vue.createApp({
             this.search = "";
             this.isEqual = true;
             this.status_filter = "NOFILTER";
+            this.status_menu_open = false;
             this.search_by = "id";
             this.text_filters = [];
             // change start date based on saving filters option?
@@ -3003,14 +3143,6 @@ const app = Vue.createApp({
                 this.setDuration();
             }
             this.date_filter__lt = "";
-            var text_color = 'black';
-            if (this.settings.dark) {
-                text_color = 'white';
-                color = this.settings.status_color.NOFILTER_dark;
-            } else {
-                color = this.settings.status_color.NOFILTER;
-            }
-            $("#filter-email").css({'background-color':color,'color': text_color});
             if (this.localeData.notie.four == undefined) {
                 text = this.fallbackLocaleData.notie.four
             } else {
@@ -3085,6 +3217,8 @@ const app = Vue.createApp({
         },
         setDark(table) {
             this.$nextTick(function () {
+                document.documentElement.classList.remove('dark-init');
+                $('#app').toggleClass('blur-enabled', !!(this.settings && this.settings.blurring));
                 if ('dark' in window.localStorage) {
                     if (window.localStorage['dark'] === 'true') {
                         $('#app').addClass('dark');
@@ -3171,6 +3305,7 @@ const app = Vue.createApp({
             }
 
             this.settings = v;
+            $('#app').toggleClass('blur-enabled', !!v.blurring);
             if (this.localeData && this.localeData.user_settings) {
                 this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
             }
@@ -3467,12 +3602,8 @@ const app = Vue.createApp({
                 if (entry[0] == 'search') {
                     this.search = entry[1]
                 }
-                if (entry[0] == 'status_filter') {
-                    if (entry[1] == 'sent' || entry[1] == 'reject' || entry[1] == 'deferred' || entry[1] == 'bounced' || entry[1] == 'multiple' || entry[1] == 'unknown') {
-                        this.status_filter = entry[1];
-                    } else {
-                        this.status_filter = 'NOFILTER';
-                    }
+                if (entry[0] == 'status_codes' || entry[0] == 'status_filter') {
+                    this.status_filter = this.normalize_status_filter(entry[1]);
                 }
                 if (entry[0] == 'search_by') {
                     if (entry[1] == 'id' || entry[1] == 'mail_from' || entry[1] == 'mail_to' || entry[1] == 'subject' || entry[1] == 'client' || entry[1] == 'relay' || entry[1] == 'log_lines') {
@@ -3572,8 +3703,8 @@ const app = Vue.createApp({
                 link += '&text_filters='+encodeURIComponent(JSON.stringify(share_text_filters));
             }
 
-            if (this.status_filter) {
-                link += '&status_filter='+this.status_filter
+            if (this.status_filter && this.status_filter !== 'NOFILTER') {
+                link += '&status_codes='+encodeURIComponent(this.status_filter)
             }
 
             if (this.date_filter__gt) {
@@ -3610,6 +3741,18 @@ const app = Vue.createApp({
         // detect mobile view
         this.onResize();
         window.addEventListener('resize', this.onResize);
+
+        $(document).off('click.statusFilterMenu').on('click.statusFilterMenu', function () {
+            if (window.app) {
+                window.app.status_menu_open = false;
+            }
+        });
+
+        const syncNotieBlur = function () {
+            $('#app').toggleClass('notie-dialog-open', !!document.getElementById('notie-overlay'));
+        };
+        new MutationObserver(syncNotieBlur).observe(document.body, {childList: true});
+        syncNotieBlur();
 
         // Touch devices cannot open native select pickers reliably; use an in-page menu instead.
         $(document).off('.forceNativeSelect');
