@@ -175,6 +175,10 @@ async def parse_line(mline) -> dict:
         lm['size'] = round(float(raw_size) / 1024, 2)
 
     if _mta == 'exim':
+        if 'mail_to' not in lm:
+            _to_fallback = re.match(r'.*?(?:==|=>)\s+<?([^\s<>]+@[^\s<>]+)>?', mline)
+            if _to_fallback is not None:
+                lm['mail_to'] = _to_fallback.group(1)
         if _relay is not None:
             lm['relay'] = dict(host=_relay.group(1), ip=_relay.group(2), port=_relay.group(3))
         if _client is not None:

@@ -116,12 +116,7 @@ async def housekeeping(housekeeping_days):
 async def import_log(logfile: str) -> Dict[str, object]:
     log.info('Opening log file %s', logfile)
     messages = {}
-    multiple_recipients_qids = []
-    multiple_recipients = defaultdict(list)
     multiple_recipient_statuses = defaultdict(dict)
-
-    counter = 0
-    same_qid = ''
 
     with open(logfile, 'rb') as f:
         while True:
@@ -176,45 +171,25 @@ async def import_log(logfile: str) -> Dict[str, object]:
                     entry['mail_to_alias'] = alias_map[recipient]
                 multiple_recipient_statuses[qid][recipient] = entry
 
-            checking_mailto_alias = {}
-            if settings.mta in ('postfix', 'exim'):
-                alias_map = messages[qid].get('mail_to_alias')
-                if alias_map:
-                    try:
-                        checking_mailto_alias[qid] = {
-                            'mail_to': messages[qid]['mail_to'],
-                            'mail_to_alias': alias_map[messages[qid].get('mail_to')],
-                        }
-                    except KeyError:
-                        pass
-
-            checking_mailto = messages[qid]['mail_to']
             if settings.mta == 'exchange':
                 messages[qid]['mail_to'] = messages[qid]['mail_to'].replace(',', '')
 
-            if qid == same_qid or same_qid == '':
-                if messages[qid]['status'].get('code') is not None and checking_mailto:
-                    if checking_mailto in msg or checking_mailto.split('@')[0] in msg:
-                        if checking_mailto not in multiple_recipients[same_qid]:
-                            same_qid = qid
-                            counter += 1
-                            if checking_mailto_alias:
-                                checking_mailto = checking_mailto_alias[qid]
-                            multiple_recipients[same_qid].append(checking_mailto)
-            else:
-                if counter > 1:
-                    multiple_recipients_qids.append(same_qid)
-                counter = 0
-                same_qid = ''
-
             messages[qid].lines.append(PostfixLog(timestamp=dtime, queue_id=qid, message=msg))
 
-        if counter > 1:
-            multiple_recipients_qids.append(same_qid)
-
-    for qid in list(multiple_recipients):
-        if qid not in multiple_recipients_qids:
-            del multiple_recipients[qid]
+    multiple_recipients = defaultdict(list)
+    multiple_recipients_qids = []
+    for qid, statuses in multiple_recipient_statuses.items():
+        if len(statuses) <= 1:
+            continue
+        multiple_recipients_qids.append(qid)
+        for entry in statuses.values():
+            if entry.get('mail_to_alias'):
+                multiple_recipients[qid].append({
+                    'mail_to': entry['mail_to'],
+                    'mail_to_alias': entry['mail_to_alias'],
+                })
+            else:
+                multiple_recipients[qid].append(entry['mail_to'])
 
     log.info('Finished parsing log file %s', logfile)
     return {

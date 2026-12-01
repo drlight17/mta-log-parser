@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~BUG: derive multi-recipient lists from unique per-recipient statuses so aliased retries and first-recipient lines no longer create duplicate or missing entries; capture Exim routing-defer recipients for current per-recipient statuses~~
 - ~~BUG: render each per-recipient detailed status with the same numbered recipient, status-code and status-message layout as single-status messages~~
 - ~~BUG: in narrow view make clickable metadata values content-sized so table rows and the mail modal stay accessible, and replace broken native touch select pickers with an in-page dropdown menu~~
 - ~~NEW: move the "Show logs for" period control into the date filter column and the "Save filters" switch into the filter apply column, preserving their immediate persistence and date-filter behavior and dark-mode inversion~~
