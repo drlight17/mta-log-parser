@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~NEW: upgrade.sh downloads example.env from the latest GitHub tag, merges the existing .env with it while preserving configured values, backs up the old file, and adds new settings~~
 - ~~BUG: apply LOG_TIMEZONE to naive log timestamps, keep explicit GMT/UTC lines in UTC, and export TZ so tzlocal no longer warns about missing timezone configuration~~
 - ~~BUG: keep the remembered parse position unchanged when message preparation fails so those lines are retried~~
 - ~~BUG: drain rotated logs from their last remembered offset before the current file, with a pending-file queue, inode/content matching, gzip and copytruncate support, so no lines are lost during rotation~~

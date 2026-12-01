@@ -94,7 +94,7 @@ Currently displayed table could be exported to xls file for further usage by usi
 Dockerized upgrade version
 ========
 
-Simply run upgrade.sh
+Simply run upgrade.sh. It downloads `example.env` from the latest GitHub tag, backs up the current `.env`, merges configured values into the new template, and recreates the containers.
 
 **Application will detect the finished upgrade procedure and will be forced to clear all cached data, cookies and will logout current user session!**
 
