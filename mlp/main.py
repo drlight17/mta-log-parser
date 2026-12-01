@@ -21,6 +21,7 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import quopri
 import re
 import time
@@ -113,16 +114,100 @@ async def housekeeping(housekeeping_days):
     return {'deleted': deleted, 'status': 'true' if deleted else 'false'}
 
 
+def _log_file_signature(logfile: str) -> dict:
+    st = os.stat(logfile)
+    return {
+        'path': os.path.abspath(logfile),
+        'device': st.st_dev,
+        'inode': st.st_ino,
+        'size': st.st_size,
+        'mtime_ns': st.st_mtime_ns,
+    }
+
+
+def _load_saved_parse_position():
+    try:
+        with open(settings.parse_position_file, 'r') as handle:
+            data = json.load(handle)
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _save_parse_position(position: dict) -> None:
+    try:
+        temp_path = settings.parse_position_file + '.tmp'
+        with open(temp_path, 'w') as handle:
+            json.dump(position, handle)
+        os.replace(temp_path, settings.parse_position_file)
+        log.info(
+            'Saved parse position for %s at byte %s',
+            position.get('path'),
+            position.get('offset'),
+        )
+    except OSError:
+        log.warning('Could not save parse position to %s', settings.parse_position_file)
+
+
 async def import_log(logfile: str) -> Dict[str, object]:
     log.info('Opening log file %s', logfile)
     messages = {}
     multiple_recipient_statuses = defaultdict(dict)
 
+    remember_position = settings.parse_remember_position
+    start_offset = 0
+    end_offset = 0
+    if remember_position:
+        saved_position = _load_saved_parse_position()
+        try:
+            current_signature = _log_file_signature(logfile)
+        except OSError:
+            current_signature = None
+        if (saved_position and current_signature
+                and saved_position.get('path') == current_signature['path']
+                and saved_position.get('device') == current_signature['device']
+                and saved_position.get('inode') == current_signature['inode']):
+            try:
+                saved_offset = int(saved_position.get('offset', 0))
+            except (TypeError, ValueError):
+                saved_offset = 0
+            if 0 <= saved_offset <= current_signature['size']:
+                if (saved_offset == current_signature['size']
+                        and saved_position.get('mtime_ns') != current_signature['mtime_ns']):
+                    log.info(
+                        'Log file %s changed without growing; parsing from the beginning',
+                        logfile,
+                    )
+                else:
+                    start_offset = saved_offset
+                    log.info(
+                        'Resuming parse of %s from remembered byte %d (file size %d)',
+                        logfile, start_offset, current_signature['size'],
+                    )
+            else:
+                log.info(
+                    'Saved parse position for %s is outside the current file; parsing from the beginning',
+                    logfile,
+                )
+        else:
+            log.info('No usable saved parse position for %s; parsing from the beginning', logfile)
+
     with open(logfile, 'rb') as f:
+        if start_offset:
+            f.seek(start_offset)
         while True:
-            line = f.readline().decode(errors='replace')
-            if not line:
+            line_start = f.tell()
+            raw_line = f.readline()
+            if not raw_line:
                 break
+            if not raw_line.endswith(b'\n') and remember_position:
+                f.seek(line_start)
+                log.info('Log file %s ends with a partial line; leaving it for the next parse', logfile)
+                break
+            end_offset = f.tell()
+            line = raw_line.decode(errors='replace')
 
             m = match.search(line) if settings.mta == 'exim' else match.match(line)
             if not m:
@@ -191,6 +276,25 @@ async def import_log(logfile: str) -> Dict[str, object]:
             else:
                 multiple_recipients[qid].append(entry['mail_to'])
 
+    parse_position = None
+    if remember_position:
+        try:
+            final_signature = _log_file_signature(logfile)
+        except OSError:
+            final_signature = None
+        if final_signature is not None:
+            new_end = end_offset if end_offset >= start_offset else start_offset
+            parse_position = dict(final_signature)
+            parse_position['offset'] = new_end
+            new_bytes = max(0, new_end - start_offset)
+            if new_bytes:
+                log.info(
+                    'Parsed %d new byte(s) from %s (byte %d -> %d)',
+                    new_bytes, logfile, start_offset, new_end,
+                )
+            else:
+                log.info('No new complete log lines in %s since byte %d', logfile, start_offset)
+
     log.info('Finished parsing log file %s', logfile)
     return {
         'messages': messages,
@@ -201,6 +305,7 @@ async def import_log(logfile: str) -> Dict[str, object]:
             for qid, statuses in multiple_recipient_statuses.items()
             if qid in multiple_recipients
         },
+        'parse_position': parse_position,
     }
 
 
@@ -394,6 +499,9 @@ async def _import_phase():
     if errors:
         log.error('%d message(s) failed to save. First error: %s', len(errors), errors[0])
         raise RuntimeError(f'{len(errors)} message(s) failed to save') from errors[0]
+
+    if import_output.get('parse_position') is not None:
+        _save_parse_position(import_output['parse_position'])
 
 
 async def main():

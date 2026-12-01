@@ -1,4 +1,5 @@
 Ver. 2.0.0
+- ~~NEW: optionally remember the log byte position between parser runs with PARSE_REMEMBER_POSITION (default false), parsing only new lines and logging resume/save actions~~
 - ~~BUG: derive multi-recipient lists from unique per-recipient statuses so aliased retries and first-recipient lines no longer create duplicate or missing entries; capture Exim routing-defer recipients for current per-recipient statuses~~
 - ~~BUG: render each per-recipient detailed status with the same numbered recipient, status-code and status-message layout as single-status messages~~
 - ~~BUG: in narrow view make clickable metadata values content-sized so table rows and the mail modal stay accessible, and replace broken native touch select pickers with an in-page dropdown menu~~

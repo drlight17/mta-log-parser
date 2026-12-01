@@ -66,6 +66,7 @@ docker-compose down
 
 # Log parsing runs automatically inside the container every PARSE_INTERVAL minutes (default 1).
 # Set PARSE_INTERVAL in .env (0 disables the loop). Use the "Parse now" GUI button to run it immediately.
+# Set PARSE_REMEMBER_POSITION=true to resume from the last remembered log byte position and parse only new lines (default false).
 
 
 
