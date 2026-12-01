@@ -1,4 +1,7 @@
 Ver. 2.0.0
+- ~~BUG: render each per-recipient detailed status with the same numbered recipient, status-code and status-message layout as single-status messages~~
+- ~~BUG: in narrow view make clickable metadata values content-sized so table rows and the mail modal stay accessible, and replace broken native touch select pickers with an in-page dropdown menu~~
+- ~~NEW: move the "Show logs for" period control into the date filter column and the "Save filters" switch into the filter apply column, preserving their immediate persistence and date-filter behavior and dark-mode inversion~~
 - ~~NEW: apply text filter changes immediately when switching AND/OR mode or removing a filter~~
 - ~~BUG: key text filter rows by identity so removing one filter no longer hides or removes the filters below it~~
 - ~~NEW: clicking email metadata values updates the main search when the main search is empty, its search_by is empty or matches, otherwise reuses or creates the matching additional text filter~~

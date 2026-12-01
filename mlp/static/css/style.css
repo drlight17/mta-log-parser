@@ -187,6 +187,15 @@
     color: white;
 }
 
+#app.dark select.ui.selection.dropdown {
+    color-scheme: dark;
+}
+
+#app.dark select.ui.selection.dropdown option {
+    background-color: #1b1c1d;
+    color: white;
+}
+
 /*#app.dark #emails-list > thead {
     background: inherit!important;
 }*/
@@ -763,7 +772,8 @@ button:not(.navi), #footer {
     .filter_linked span {
         display: flex;
         flex-direction: column;
-        max-width: fit-content;
+        width: fit-content;
+        max-width: 100%;
     }
     /*.filter_linked span span {
         padding-bottom: 3px;
@@ -854,16 +864,16 @@ td.multiple_mailtos, #mail_to_details {
     border-bottom: none;
 }
 
+#email-metadata .recipient-status-recipient {
+    margin-bottom: .15em;
+}
+
 #email-metadata .recipient-status-index {
     margin-right: .25em;
 }
 
 #email-metadata .recipient-status-mailto {
     font-weight: 600;
-}
-
-#email-metadata .recipient-status-code {
-    margin-left: .35em;
 }
 
 #email-metadata .recipient-status-message {
@@ -1421,12 +1431,70 @@ div.ui.menu.item.contextMenu.animate {
 #filters-wrapper .four.fields {
     align-items: center;
 }
+#touch-select-backdrop {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10000;
+    background: transparent;
+}
+
+#touch-select-menu {
+    position: fixed;
+    z-index: 10001;
+    min-width: 120px;
+    max-height: 60vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: .25em 0;
+    background: #fff;
+    color: #000;
+    border: 1px solid rgba(34, 36, 38, .15);
+    border-radius: .28571429rem;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .2);
+}
+
+#touch-select-menu .item {
+    display: flex;
+    align-items: center;
+    min-height: 2.2em;
+    padding: .6em .8em;
+    white-space: normal;
+    word-break: break-word;
+    cursor: pointer;
+}
+
+#touch-select-menu .item.selected {
+    font-weight: 600;
+    background: rgba(0, 0, 0, .08);
+}
+
+#touch-select-menu .item.disabled {
+    opacity: .5;
+}
+
+#app.dark #touch-select-menu {
+    background: #1b1c1d;
+    color: #fff;
+    border-color: rgba(255, 255, 255, .15);
+}
+
+#app.dark #touch-select-menu .item.selected {
+    background: rgba(255, 255, 255, .12);
+}
+
 /* Native selects must stay tappable: Semantic UI disables user selection on .ui.dropdown,
    which prevents the native picker from opening on narrow/touch layouts. */
 #app select.ui.selection.dropdown {
+    -webkit-appearance: menulist;
+    appearance: auto;
     -webkit-user-select: auto!important;
+    -moz-user-select: auto!important;
     -ms-user-select: auto!important;
     user-select: auto!important;
+    touch-action: manipulation;
 }
 
 #filters-wrapper .text-filters .text-filter-row > select {

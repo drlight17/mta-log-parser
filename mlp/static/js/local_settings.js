@@ -20,10 +20,6 @@
                             <label v-if="!$parent.loading"><i class="list ol icon"></i><span v-html="$parent.localeData.user_settings.page_limit"></span>: <strong>{{ settings.page_limit }}</strong></label>
                             <input v-model="settings.page_limit" type="range" step="5" min="5" max="300" class="ui input range">
                         </div>
-                        <div class="field" style="display:none" id="default_period_div">
-                            <label v-if="!$parent.loading" :title="$parent.localeData.user_settings.show_last_min_title"><i class="clock icon"></i><span v-html="$parent.localeData.user_settings.show_last_min"></span>: <strong>{{ settings.default_period_processed }}</strong></label>
-                            <input v-if="!$parent.loading" v-model="settings.default_period" type="range" step="5" min="5" :max="$parent.gui_max_log_period" :title="$parent.localeData.user_settings.show_last_min_title" class="ui input range">
-                        </div>
                     </div>
                     <div class="column">
                         <div class="ui two column stackable grid">
@@ -58,12 +54,6 @@
                                     <div class="ui toggle checkbox">
                                       <input v-if="!$parent.loading" v-model="settings.resizable" type="checkbox" :title="$parent.localeData.user_settings.resizable_title">
                                       <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.resizable"></label>
-                                    </div>
-                                </div>
-                                <div class="field">
-                                    <div class="ui toggle checkbox">
-                                      <input v-if="!$parent.loading" v-model="settings.filters" type="checkbox" :title="$parent.localeData.user_settings.save_and_load_title">
-                                      <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.save_and_load"></label>
                                     </div>
                                 </div>
                             </div>

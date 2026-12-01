@@ -188,6 +188,12 @@
 	              </div>
 	            </div>
 	        </div>
+            <div class="ui form" id="default_period_div" :class="{ inverted: settings.dark }" v-show="!settings.filters">
+                <div class="field">
+                    <label :title="(localeData.user_settings || {}).show_last_min_title ? localeData.user_settings.show_last_min_title : (fallbackLocaleData.user_settings || {}).show_last_min_title"><i class="clock icon"></i><span v-html="(localeData.user_settings || {}).show_last_min ? localeData.user_settings.show_last_min : (fallbackLocaleData.user_settings || {}).show_last_min"></span>: <strong>[[ settings.default_period_processed ]]</strong></label>
+                    <input v-model.number="settings.default_period" @input="update_default_period_label" @change="apply_default_period" type="range" step="5" min="5" :max="gui_max_log_period" :title="(localeData.user_settings || {}).show_last_min_title ? localeData.user_settings.show_last_min_title : (fallbackLocaleData.user_settings || {}).show_last_min_title" class="ui input range">
+                </div>
+            </div>
         </div>
         <div class="four wide column">
             <h3><span v-if="localeData.filters.filters_ctrl_title" v-html="localeData.filters.filters_ctrl_title"></span><span v-else v-html="fallbackLocaleData.filters.filters_ctrl_title"></span></h3>
@@ -203,6 +209,14 @@
                     <button :title="localeData.filters.share_button_tip"  @click="shareLink()" class="ui button green" v-if="!loading" ><i class="share alternate icon"></i></button>
                   </div>
               </div>
+            </div>
+            <div class="ui form">
+                <div class="field">
+                    <div class="ui toggle checkbox" :class="{ inverted: settings.dark }">
+                        <input type="checkbox" v-model="settings.filters" @change="save_filters_changed" :title="(localeData.user_settings || {}).save_and_load_title ? localeData.user_settings.save_and_load_title : (fallbackLocaleData.user_settings || {}).save_and_load_title">
+                        <label v-html="(localeData.user_settings || {}).save_and_load ? localeData.user_settings.save_and_load : (fallbackLocaleData.user_settings || {}).save_and_load"></label>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -334,9 +348,12 @@
                         <td class="max-70" :class="{ filter_linked: !(msg.recipient_statuses && msg.recipient_statuses.length) }">
                             <div v-if="msg.recipient_statuses && msg.recipient_statuses.length" class="recipient-status-list">
                                 <div class="recipient-status" v-for="(s, si) in msg.recipient_statuses" :key="s.mail_to + '|' + si">
-                                    <span class="recipient-status-index">[[ si+1 ]].</span>
-                                    <span class="recipient-status-mailto">[[ s.mail_to ]]</span><span v-if="s.mail_to_alias" class="recipient-status-alias"> ([[ s.mail_to_alias ]])</span>
-                                    <span class="filter_linked"><span class="recipient-status-code" :data-status-code="s.code">[[ localized_status(s.code) ]]</span></span>
+                                    <div class="recipient-status-recipient">
+                                        <span class="recipient-status-index">[[ si+1 ]].</span>
+                                        <span class="recipient-status-mailto">[[ s.mail_to ]]</span><span v-if="s.mail_to_alias" class="recipient-status-alias"> ([[ s.mail_to_alias ]])</span>
+                                    </div>
+                                    <strong v-if="localeData.emails_list.status_code">[[ localeData.emails_list.status_code ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_code ]]:</strong>&nbsp;<span class="filter_linked"><span class="recipient-status-code" :data-status-code="s.code">[[ localized_status(s.code) ]]</span></span><br/>
+                                    <strong v-if="localeData.emails_list.status_message">[[ localeData.emails_list.status_message ]]:</strong><strong v-else>[[ fallbackLocaleData.emails_list.status_message ]]:</strong><br/>
                                     <code class="recipient-status-message">[[ s.message ]]</code>
                                 </div>
                             </div>

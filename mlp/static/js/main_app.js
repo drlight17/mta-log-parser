@@ -272,6 +272,11 @@ const app = Vue.createApp({
             },
             deep: true
         },
+        localeData(val) {
+            if (val && val.user_settings && this.settings && this.settings.default_period !== undefined) {
+                this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
+            }
+        },
         loaded_settings(newVal, oldVal) {
             if (oldVal === false && newVal === true) {
                 this.debounce_emails();
@@ -1437,6 +1442,100 @@ const app = Vue.createApp({
         },
         close_columns_menu() {
             $('#columns-context-menu').removeClass('animate').empty();
+        },
+        closeTouchSelectMenu() {
+            $('#touch-select-menu, #touch-select-backdrop').remove();
+            $(window).off('resize.touchSelectMenu');
+            $(document).off('keydown.touchSelectMenu');
+        },
+        openTouchSelectMenu(select) {
+            this.closeTouchSelectMenu();
+            if (!select || select.disabled || !select.options || select.options.length === 0) {
+                return;
+            }
+            var self = this;
+            var rect = select.getBoundingClientRect();
+            var viewport = window.visualViewport ? {
+                width: window.visualViewport.width,
+                height: window.visualViewport.height
+            } : {
+                width: window.innerWidth,
+                height: window.innerHeight
+            };
+            var menu = document.createElement('div');
+            menu.id = 'touch-select-menu';
+            for (var i = 0; i < select.options.length; i++) {
+                var option = select.options[i];
+                var item = document.createElement('div');
+                item.className = 'item' + (i === select.selectedIndex ? ' selected' : '') + (option.disabled ? ' disabled' : '');
+                item.textContent = option.text;
+                item.dataset.value = option.value;
+                var optionStyle = window.getComputedStyle(option);
+                if (optionStyle.backgroundColor && optionStyle.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+                    item.style.backgroundColor = optionStyle.backgroundColor;
+                }
+                if (optionStyle.color) {
+                    item.style.color = optionStyle.color;
+                }
+                if (!option.disabled) {
+                    var chooseItem = function (e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        select.value = this.dataset.value;
+                        select.dispatchEvent(new Event('change', {bubbles: true}));
+                        self.closeTouchSelectMenu();
+                    };
+                    item.addEventListener('click', chooseItem);
+                    item.addEventListener('touchstart', function (e) {
+                        var touch = e.changedTouches && e.changedTouches[0];
+                        if (touch) {
+                            this.__touchItemX = touch.clientX;
+                            this.__touchItemY = touch.clientY;
+                        }
+                    }, {passive: true});
+                    item.addEventListener('touchend', function (e) {
+                        var touch = e.changedTouches && e.changedTouches[0];
+                        if (touch && this.__touchItemX !== undefined
+                            && (Math.abs(touch.clientX - this.__touchItemX) > 10 || Math.abs(touch.clientY - this.__touchItemY) > 10)) {
+                            return;
+                        }
+                        chooseItem.call(this, e);
+                    }, {passive: false});
+                }
+                menu.appendChild(item);
+            }
+            var openedAt = Date.now();
+            var backdrop = document.createElement('div');
+            backdrop.id = 'touch-select-backdrop';
+            var closeBackdrop = function (e) {
+                if (Date.now() - openedAt < 400) {
+                    return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                self.closeTouchSelectMenu();
+            };
+            backdrop.addEventListener('mousedown', closeBackdrop);
+            backdrop.addEventListener('touchstart', closeBackdrop, {passive: false});
+            document.body.appendChild(backdrop);
+            document.body.appendChild(menu);
+            var width = Math.min(Math.max(rect.width, 160), Math.max(120, viewport.width - 16));
+            menu.style.width = width + 'px';
+            menu.style.left = Math.max(8, Math.min(rect.left, viewport.width - width - 8)) + 'px';
+            var menuHeight = menu.getBoundingClientRect().height;
+            var top = rect.bottom + 4;
+            if (top + menuHeight > viewport.height - 8) {
+                top = Math.max(8, rect.top - menuHeight - 4);
+            }
+            menu.style.top = top + 'px';
+            $(window).one('resize.touchSelectMenu', function () {
+                self.closeTouchSelectMenu();
+            });
+            $(document).one('keydown.touchSelectMenu', function (e) {
+                if (e.key === 'Escape') {
+                    self.closeTouchSelectMenu();
+                }
+            });
         },
         open_columns_menu(event, $table) {
             event.preventDefault();
@@ -2923,6 +3022,58 @@ const app = Vue.createApp({
         saveCurPage() {
             window.localStorage['cur_page']=this.page;
         },
+        sync_filter_settings_to_local() {
+            var local = this.$refs.localSettings;
+            if (local && local.settings) {
+                local.settings.filters = this.settings.filters;
+                local.settings.default_period = this.settings.default_period;
+                local.settings.default_period_processed = this.settings.default_period_processed;
+            }
+        },
+        persist_filter_settings() {
+            window.localStorage.filters = this.settings.filters;
+            window.localStorage.default_period = this.settings.default_period;
+            this.sync_filter_settings_to_local();
+        },
+        clear_saved_filters() {
+            [
+                'saved_filters.isEqual',
+                'saved_filters.search',
+                'saved_filters.status_filter',
+                'saved_filters.search_by',
+                'saved_filters.date_filter__gt',
+                'saved_filters.date_filter__lt',
+                'saved_filters.text_filters'
+            ].forEach(function (key) {
+                window.localStorage.removeItem(key);
+            });
+        },
+        update_default_period_label() {
+            this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
+            this.sync_filter_settings_to_local();
+        },
+        apply_default_period() {
+            this.update_default_period_label();
+            window.localStorage.default_period = this.settings.default_period;
+            if (!this.settings.filters) {
+                this.setDuration();
+                this.reset_page();
+                this.debounce_emails(true);
+            }
+        },
+        save_filters_changed() {
+            this.$nextTick(() => {
+                this.persist_filter_settings();
+                if (this.settings.filters) {
+                    this.saveFilters();
+                } else {
+                    this.clear_saved_filters();
+                    this.setDuration();
+                }
+                this.reset_page();
+                this.debounce_emails(true);
+            });
+        },
         setDuration() {
             this.$nextTick(function () {
                 if (!(this.settings.filters)) {
@@ -3020,6 +3171,9 @@ const app = Vue.createApp({
             }
 
             this.settings = v;
+            if (this.localeData && this.localeData.user_settings) {
+                this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
+            }
             this.loaded_settings = true;
 
 
@@ -3456,6 +3610,29 @@ const app = Vue.createApp({
         // detect mobile view
         this.onResize();
         window.addEventListener('resize', this.onResize);
+
+        // Touch devices cannot open native select pickers reliably; use an in-page menu instead.
+        $(document).off('.forceNativeSelect');
+        $(document).off('.touchSelectMenu');
+        $(document).on('touchstart.touchSelectMenu', 'select.ui.selection.dropdown', function (e) {
+            var touch = e.originalEvent.changedTouches && e.originalEvent.changedTouches[0];
+            if (touch) {
+                this.__touchSelectX = touch.clientX;
+                this.__touchSelectY = touch.clientY;
+            }
+        });
+        $(document).on('touchend.touchSelectMenu', 'select.ui.selection.dropdown', function (e) {
+            if (this.disabled) {
+                return;
+            }
+            var touch = e.originalEvent.changedTouches && e.originalEvent.changedTouches[0];
+            if (touch && this.__touchSelectX !== undefined
+                && (Math.abs(touch.clientX - this.__touchSelectX) > 10 || Math.abs(touch.clientY - this.__touchSelectY) > 10)) {
+                return;
+            }
+            e.preventDefault();
+            window.app.openTouchSelectMenu(this);
+        });
 
         // detect dark mode
         if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches && (localStorage.getItem('dark') === null)) {
