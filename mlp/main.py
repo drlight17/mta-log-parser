@@ -18,6 +18,8 @@ Copyright::
 """
 import asyncio
 import base64
+import glob
+import gzip
 import hashlib
 import json
 import logging
@@ -125,15 +127,39 @@ def _log_file_signature(logfile: str) -> dict:
     }
 
 
+def _is_compressed_log(path: str) -> bool:
+    return path.lower().endswith(('.gz', '.gzip', '.bz2', '.xz', '.zst', '.zstd'))
+
+
+def _is_gzip_log(path: str) -> bool:
+    return path.lower().endswith(('.gz', '.gzip'))
+
+
+def _normalize_parse_state(state):
+    if not isinstance(state, dict):
+        return None
+    if 'current' in state:
+        state.setdefault('pending', [])
+        state.setdefault('processed', [])
+        state['version'] = 2
+        return state
+    if 'offset' in state:
+        current = {
+            key: state.get(key)
+            for key in ('path', 'device', 'inode', 'offset', 'size', 'mtime_ns')
+            if key in state
+        }
+        current.setdefault('fingerprint', '')
+        return {'version': 2, 'current': current, 'pending': [], 'processed': []}
+    return None
+
+
 def _load_saved_parse_position():
     try:
         with open(settings.parse_position_file, 'r') as handle:
-            data = json.load(handle)
-        if isinstance(data, dict):
-            return data
+            return _normalize_parse_state(json.load(handle))
     except (OSError, ValueError):
-        pass
-    return None
+        return None
 
 
 def _save_parse_position(position: dict) -> None:
@@ -142,13 +168,107 @@ def _save_parse_position(position: dict) -> None:
         with open(temp_path, 'w') as handle:
             json.dump(position, handle)
         os.replace(temp_path, settings.parse_position_file)
+        current = position.get('current') or {}
         log.info(
-            'Saved parse position for %s at byte %s',
-            position.get('path'),
-            position.get('offset'),
+            'Saved parse position for %s at byte %s; %d rotated file(s) pending',
+            current.get('path'), current.get('offset'), len(position.get('pending') or []),
         )
     except OSError:
         log.warning('Could not save parse position to %s', settings.parse_position_file)
+
+
+def _plain_fingerprint(path: str, offset: int, length: int = 64):
+    if offset <= 0:
+        return ''
+    try:
+        with open(path, 'rb') as handle:
+            start = max(0, offset - length)
+            handle.seek(start)
+            data = handle.read(offset - start)
+        return base64.b64encode(data).decode()
+    except (OSError, ValueError):
+        return None
+
+
+def _gzip_fingerprint(path: str, offset: int, length: int = 64):
+    if not _is_gzip_log(path):
+        return None
+    if offset <= 0:
+        return ''
+    data = b''
+    read = 0
+    try:
+        with gzip.open(path, 'rb') as handle:
+            while read < offset:
+                chunk = handle.read(min(65536, offset - read))
+                if not chunk:
+                    return None
+                read += len(chunk)
+                data = (data + chunk)[-length:]
+        return base64.b64encode(data).decode() if data else ''
+    except (OSError, ValueError, EOFError):
+        return None
+
+
+def _plain_head_fingerprint(path: str, length: int = 64):
+    try:
+        with open(path, 'rb') as handle:
+            data = handle.read(length)
+        return base64.b64encode(data).decode() if data else ''
+    except (OSError, ValueError):
+        return None
+
+
+def _gzip_head_fingerprint(path: str, length: int = 64):
+    if not _is_gzip_log(path):
+        return None
+    try:
+        with gzip.open(path, 'rb') as handle:
+            data = handle.read(length)
+        return base64.b64encode(data).decode() if data else ''
+    except (OSError, ValueError, EOFError):
+        return None
+
+
+def _log_candidates(logfile: str):
+    log_dir = os.path.dirname(os.path.abspath(logfile))
+    pattern = (settings.parse_rotated_glob or '').strip()
+    if not pattern:
+        pattern = os.path.basename(logfile) + '*'
+    current = os.path.abspath(logfile)
+    candidates = []
+    for path in sorted(set(glob.glob(os.path.join(log_dir, pattern)))):
+        absolute = os.path.abspath(path)
+        if absolute == current or not os.path.isfile(absolute):
+            continue
+        try:
+            st = os.stat(absolute)
+        except OSError:
+            continue
+        compressed = _is_compressed_log(absolute)
+        candidates.append({
+            'path': absolute,
+            'compressed': compressed,
+            'device': st.st_dev,
+            'inode': st.st_ino,
+            'size': st.st_size,
+            'mtime_ns': st.st_mtime_ns,
+            'head_fingerprint': _gzip_head_fingerprint(absolute) if compressed else _plain_head_fingerprint(absolute),
+        })
+    return candidates
+
+
+def _is_processed_candidate(candidate: dict, processed: list) -> bool:
+    head = candidate.get('head_fingerprint') or ''
+    for entry in processed:
+        if (entry.get('device') == candidate.get('device')
+                and entry.get('inode') == candidate.get('inode')
+                and entry.get('size') == candidate.get('size')
+                and entry.get('mtime_ns') == candidate.get('mtime_ns')):
+            return True
+        if candidate.get('compressed') and head and entry.get('head_fingerprint') == head:
+            return True
+    return False
 
 
 async def import_log(logfile: str) -> Dict[str, object]:
@@ -156,111 +276,384 @@ async def import_log(logfile: str) -> Dict[str, object]:
     messages = {}
     multiple_recipient_statuses = defaultdict(dict)
 
-    remember_position = settings.parse_remember_position
-    start_offset = 0
-    end_offset = 0
-    if remember_position:
-        saved_position = _load_saved_parse_position()
+    async def consume_line(line: str):
+        m = match.search(line) if settings.mta == 'exim' else match.match(line)
+        if not m:
+            return
+
+        dtime = None
+        for found in datefinder.find_dates(line[:settings.datetime_input_length]):
+            dtime = found
+            break
+        if dtime is None:
+            log.debug('Could not extract datetime from log line: %s', line.strip())
+            return
+
         try:
-            current_signature = _log_file_signature(logfile)
-        except OSError:
-            current_signature = None
-        if (saved_position and current_signature
-                and saved_position.get('path') == current_signature['path']
-                and saved_position.get('device') == current_signature['device']
-                and saved_position.get('inode') == current_signature['inode']):
+            dtime = moment.date(dtime, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+        except Exception:
+            log.debug('Could not parse datetime from log line: %s', line.strip())
+            return
+
+        if settings.mta == 'exchange':
+            msg, qid = m.groups()
+            qid = qid[:-1]
+        else:
+            qid, msg = m.groups()
+
+        if settings.mta == 'postfix' and qid == 'NOQUEUE':
+            if not msg.lstrip().lower().startswith('reject:'):
+                return
+            qid = hashlib.md5((str(dtime) + msg).encode('utf-8')).hexdigest().upper()[:11]
+
+        if qid not in messages:
+            messages[qid] = PostfixMessage(timestamp=dtime, queue_id=qid)
+        parsed = await parse_line(msg)
+        messages[qid].merge(parsed)
+
+        if parsed.get('mail_to') and (parsed.get('status') or {}).get('code'):
+            recipient = parsed['mail_to']
+            entry = {
+                'mail_to': recipient,
+                'code': parsed['status'].get('code'),
+                'message': parsed['status'].get('message') or '',
+            }
+            alias_map = messages[qid].get('mail_to_alias') or {}
+            if recipient in alias_map:
+                entry['mail_to_alias'] = alias_map[recipient]
+            multiple_recipient_statuses[qid][recipient] = entry
+
+        if settings.mta == 'exchange':
+            messages[qid]['mail_to'] = messages[qid]['mail_to'].replace(',', '')
+
+        messages[qid].lines.append(PostfixLog(timestamp=dtime, queue_id=qid, message=msg))
+
+    async def read_plain_file(path: str, offset: int, defer_partial: bool):
+        try:
+            with open(path, 'rb') as handle:
+                handle.seek(offset)
+                while True:
+                    line_start = handle.tell()
+                    raw_line = handle.readline()
+                    if not raw_line:
+                        break
+                    if not raw_line.endswith(b'\n') and defer_partial:
+                        handle.seek(line_start)
+                        log.info('Log file %s ends with a partial line; leaving it for the next parse', path)
+                        break
+                    if not raw_line.endswith(b'\n'):
+                        log.warning('Rotated log %s ends with an incomplete line; parsing it as-is', path)
+                    await consume_line(raw_line.decode(errors='replace'))
+                return handle.tell()
+        except (OSError, ValueError) as exc:
+            log.warning('Could not read log file %s: %s', path, exc)
+            return None
+
+    async def read_gzip_file(path: str, offset: int):
+        if not _is_gzip_log(path):
+            log.warning(
+                'Compressed rotated log %s uses unsupported compression; keeping it queued',
+                path,
+            )
+            return None
+        try:
+            with gzip.open(path, 'rb') as handle:
+                remaining = offset
+                while remaining > 0:
+                    chunk = handle.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                while True:
+                    raw_line = handle.readline()
+                    if not raw_line:
+                        break
+                    await consume_line(raw_line.decode(errors='replace'))
+            return offset
+        except (OSError, ValueError, EOFError) as exc:
+            log.warning('Could not read compressed log file %s: %s', path, exc)
+            return None
+
+    remember_position = settings.parse_remember_position
+    explicit_rotated_glob = bool((settings.parse_rotated_glob or '').strip())
+    saved_state = _load_saved_parse_position() if remember_position else None
+    pending = []
+    processed = []
+    current_start = 0
+    cutoff = None
+    rotation_detected = False
+    current_path = os.path.abspath(logfile)
+
+    if remember_position:
+        if saved_state is None:
+            log.info('No usable saved parse position for %s; parsing current log from the beginning', logfile)
+        else:
+            pending = list(saved_state.get('pending') or [])
+            processed = list(saved_state.get('processed') or [])
+            saved_current = saved_state.get('current') or {}
+            saved_offset = int(saved_current.get('offset') or 0)
+            cutoff = saved_current.get('mtime_ns')
             try:
-                saved_offset = int(saved_position.get('offset', 0))
-            except (TypeError, ValueError):
-                saved_offset = 0
-            if 0 <= saved_offset <= current_signature['size']:
-                if (saved_offset == current_signature['size']
-                        and saved_position.get('mtime_ns') != current_signature['mtime_ns']):
+                current_signature = _log_file_signature(logfile)
+            except OSError:
+                current_signature = None
+            same_identity = bool(
+                current_signature and saved_current
+                and saved_current.get('path') == current_signature['path']
+                and saved_current.get('device') == current_signature['device']
+                and saved_current.get('inode') == current_signature['inode']
+            )
+            if saved_current:
+                saved_fingerprint = saved_current.get('fingerprint') or ''
+                saved_head = saved_current.get('head_fingerprint') or ''
+                resume_ok = bool(same_identity and current_signature['size'] >= saved_offset)
+                if resume_ok and saved_head:
+                    if _plain_head_fingerprint(logfile) != saved_head:
+                        resume_ok = False
+                        log.info('Saved parse position head fingerprint does not match %s; treating it as rotated', logfile)
+                if resume_ok and saved_fingerprint:
+                    if _plain_fingerprint(logfile, saved_offset) != saved_fingerprint:
+                        resume_ok = False
+                        log.info('Saved parse position fingerprint does not match %s; treating it as rotated', logfile)
+                if resume_ok:
+                    current_start = saved_offset
                     log.info(
-                        'Log file %s changed without growing; parsing from the beginning',
-                        logfile,
+                        'Resuming current log %s from remembered byte %d (file size %d)',
+                        logfile, current_start, current_signature['size'],
                     )
                 else:
-                    start_offset = saved_offset
+                    copytruncate = bool(same_identity)
+                    pending.append({
+                        'path': saved_current.get('path'),
+                        'device': saved_current.get('device'),
+                        'inode': saved_current.get('inode'),
+                        'offset': saved_offset,
+                        'size': saved_current.get('size'),
+                        'mtime_ns': saved_current.get('mtime_ns'),
+                        'fingerprint': saved_current.get('fingerprint', ''),
+                        'head_fingerprint': saved_current.get('head_fingerprint', ''),
+                        'copytruncate': copytruncate,
+                    })
+                    rotation_detected = True
                     log.info(
-                        'Resuming parse of %s from remembered byte %d (file size %d)',
-                        logfile, start_offset, current_signature['size'],
+                        'Log rotation detected for %s; queued previous log from byte %d%s',
+                        logfile, saved_offset, ' (in-place rewrite/copytruncate)' if copytruncate else '',
                     )
             else:
+                log.info('Saved parse position has no current file; parsing current log from the beginning')
+
+        if rotation_detected or pending or explicit_rotated_glob:
+            candidates = [
+                candidate for candidate in _log_candidates(logfile)
+                if not _is_processed_candidate(candidate, processed)
+            ]
+            claimed = set()
+
+            def match_pending(entry):
+                offset = int(entry.get('offset') or 0)
+                fingerprint = entry.get('fingerprint') or ''
+                # Reuse the exact path when it is still valid and unchanged.
+                if entry.get('path') and os.path.abspath(entry['path']) != current_path:
+                    for candidate in candidates:
+                        if candidate['path'] in claimed:
+                            continue
+                        if candidate['path'] != os.path.abspath(entry['path']):
+                            continue
+                        head = entry.get('head_fingerprint') or ''
+                        if candidate['compressed']:
+                            if head and _gzip_head_fingerprint(candidate['path']) != head:
+                                continue
+                            if _gzip_fingerprint(candidate['path'], offset) == fingerprint:
+                                return candidate
+                        elif candidate['size'] >= offset and (not head or _plain_head_fingerprint(candidate['path']) == head):
+                            if _plain_fingerprint(candidate['path'], offset) == fingerprint:
+                                return candidate
+                # Rename rotation keeps the inode.
+                if not entry.get('copytruncate'):
+                    for candidate in candidates:
+                        if candidate['path'] in claimed or candidate['compressed']:
+                            continue
+                        if (candidate['device'] == entry.get('device')
+                                and candidate['inode'] == entry.get('inode')
+                                and candidate['size'] >= offset):
+                            return candidate
+                # Plain copytruncate / renamed copies can be matched by content fingerprint.
+                for candidate in candidates:
+                    if candidate['path'] in claimed or candidate['compressed']:
+                        continue
+                    if candidate['size'] < offset:
+                        continue
+                    head = entry.get('head_fingerprint') or ''
+                    if offset == 0 and not head:
+                        continue
+                    if head and _plain_head_fingerprint(candidate['path']) != head:
+                        continue
+                    if offset == 0 or _plain_fingerprint(candidate['path'], offset) == fingerprint:
+                        return candidate
+                # Compressed copies have no inode match.
+                gzip_candidates = [c for c in candidates if c['compressed'] and c['path'] not in claimed]
+                head = entry.get('head_fingerprint') or ''
+                if offset > 0:
+                    for candidate in gzip_candidates:
+                        if head and _gzip_head_fingerprint(candidate['path']) != head:
+                            continue
+                        if _gzip_fingerprint(candidate['path'], offset) == fingerprint:
+                            return candidate
+                elif gzip_candidates:
+                    if head:
+                        for candidate in gzip_candidates:
+                            if _gzip_head_fingerprint(candidate['path']) == head:
+                                return candidate
+                    else:
+                        return sorted(gzip_candidates, key=lambda c: c['mtime_ns'])[0]
+                return None
+
+            for entry in pending:
+                candidate = match_pending(entry)
+                if candidate is None:
+                    log.warning(
+                        'Rotated log pending from byte %s could not be located in %s; keeping it queued',
+                        entry.get('offset'), os.path.dirname(current_path),
+                    )
+                    entry['path'] = None
+                    continue
+                entry.update({
+                    'path': candidate['path'],
+                    'compressed': candidate['compressed'],
+                    'device': candidate['device'],
+                    'inode': candidate['inode'],
+                    'size': candidate['size'],
+                    'mtime_ns': candidate['mtime_ns'],
+                })
+                claimed.add(candidate['path'])
+                log.info('Matched rotated log %s for pending byte %s', candidate['path'], entry.get('offset'))
+
+            def queue_candidate(candidate, reason):
+                if candidate['path'] in claimed:
+                    return
+                if any(candidate['device'] == entry.get('device') and candidate['inode'] == entry.get('inode')
+                       for entry in pending):
+                    return
+                pending.append({
+                    'path': candidate['path'],
+                    'compressed': candidate['compressed'],
+                    'device': candidate['device'],
+                    'inode': candidate['inode'],
+                    'offset': 0,
+                    'size': candidate['size'],
+                    'mtime_ns': candidate['mtime_ns'],
+                    'fingerprint': '',
+                    'copytruncate': False,
+                })
+                claimed.add(candidate['path'])
+                log.info('Discovered %s rotated log %s; queued from byte 0', reason, candidate['path'])
+
+            if cutoff is not None:
+                for candidate in candidates:
+                    if candidate['mtime_ns'] < cutoff:
+                        continue
+                    queue_candidate(candidate, 'newer')
+            if explicit_rotated_glob:
+                for candidate in candidates:
+                    queue_candidate(candidate, 'existing (backfill)')
+
+        pending.sort(key=lambda entry: entry.get('mtime_ns') or 0)
+        remaining_pending = []
+        for entry in pending:
+            path = entry.get('path')
+            if not path or not os.path.isfile(path):
+                remaining_pending.append(entry)
+                log.warning('Rotated log %s is not available; keeping it queued for a later parse', path)
+                continue
+            if entry.get('device') is not None and entry.get('inode') is not None:
+                try:
+                    current_stat = os.stat(path)
+                except OSError:
+                    current_stat = None
+                if (current_stat is None or current_stat.st_dev != entry.get('device')
+                        or current_stat.st_ino != entry.get('inode')):
+                    entry['path'] = None
+                    remaining_pending.append(entry)
+                    log.warning(
+                        'Rotated log path %s no longer refers to the queued file; keeping it queued',
+                        path,
+                    )
+                    continue
+            offset = int(entry.get('offset') or 0)
+            compressed = bool(entry.get('compressed') or _is_compressed_log(path))
+            log.info(
+                'Draining rotated log %s from %sbyte %d',
+                path, 'compressed ' if compressed else '', offset,
+            )
+            result = await (read_gzip_file(path, offset) if compressed else read_plain_file(path, offset, False))
+            if result is None:
+                remaining_pending.append(entry)
+                continue
+            processed.append({
+                'path': path,
+                'device': entry.get('device'),
+                'inode': entry.get('inode'),
+                'size': entry.get('size'),
+                'mtime_ns': entry.get('mtime_ns'),
+                'head_fingerprint': _gzip_head_fingerprint(path) if compressed else _plain_head_fingerprint(path),
+            })
+            log.info('Drained rotated log %s', path)
+        pending = remaining_pending
+        processed = processed[-200:]
+
+    opened_signature = None
+    try:
+        opened_signature = _log_file_signature(logfile)
+    except OSError:
+        opened_signature = None
+    log.info('Parsing current log %s from byte %d', logfile, current_start)
+    current_end = await read_plain_file(logfile, current_start, remember_position)
+    if current_end is None:
+        current_end = current_start
+
+    parse_position = None
+    if remember_position:
+        try:
+            final_signature = _log_file_signature(logfile)
+        except OSError:
+            final_signature = None
+        if final_signature is not None:
+            if (opened_signature and (opened_signature['device'] != final_signature['device']
+                                      or opened_signature['inode'] != final_signature['inode'])):
                 log.info(
-                    'Saved parse position for %s is outside the current file; parsing from the beginning',
+                    'Current log %s rotated while it was being parsed; new file will be read from byte 0 next time',
                     logfile,
                 )
-        else:
-            log.info('No usable saved parse position for %s; parsing from the beginning', logfile)
-
-    with open(logfile, 'rb') as f:
-        if start_offset:
-            f.seek(start_offset)
-        while True:
-            line_start = f.tell()
-            raw_line = f.readline()
-            if not raw_line:
-                break
-            if not raw_line.endswith(b'\n') and remember_position:
-                f.seek(line_start)
-                log.info('Log file %s ends with a partial line; leaving it for the next parse', logfile)
-                break
-            end_offset = f.tell()
-            line = raw_line.decode(errors='replace')
-
-            m = match.search(line) if settings.mta == 'exim' else match.match(line)
-            if not m:
-                continue
-
-            dtime = None
-            for found in datefinder.find_dates(line[:settings.datetime_input_length]):
-                dtime = found
-                break
-            if dtime is None:
-                log.debug('Could not extract datetime from log line: %s', line.strip())
-                continue
-
-            try:
-                dtime = moment.date(dtime, settings.datetime_format).date.replace(tzinfo=timezone.utc)
-            except Exception:
-                log.debug('Could not parse datetime from log line: %s', line.strip())
-                continue
-
-            if settings.mta == 'exchange':
-                msg, qid = m.groups()
-                qid = qid[:-1]
+                processed.append({
+                    'path': opened_signature['path'],
+                    'device': opened_signature['device'],
+                    'inode': opened_signature['inode'],
+                    'size': opened_signature['size'],
+                    'mtime_ns': opened_signature['mtime_ns'],
+                })
+                current_offset = 0
+                current_fingerprint = ''
             else:
-                qid, msg = m.groups()
+                current_offset = current_end
+                current_fingerprint = _plain_fingerprint(logfile, current_offset) or ''
+            current_state = dict(final_signature)
+            current_state['offset'] = current_offset
+            current_state['fingerprint'] = current_fingerprint
+            current_state['head_fingerprint'] = _plain_head_fingerprint(logfile) or ''
+            parse_position = {
+                'version': 2,
+                'current': current_state,
+                'pending': pending,
+                'processed': processed[-200:],
+            }
+            log.info(
+                'Parsed current log %s from byte %d to %d (%d new byte(s))',
+                logfile, current_start, current_offset, max(0, current_offset - current_start),
+            )
+            if pending:
+                log.info('%d rotated log file(s) remain queued for a later parse', len(pending))
 
-            if settings.mta == 'postfix' and qid == 'NOQUEUE':
-                # NOQUEUE lines have no queue id; only rejects carry a complete record
-                if not msg.lstrip().lower().startswith('reject:'):
-                    continue
-                qid = hashlib.md5((str(dtime) + msg).encode('utf-8')).hexdigest().upper()[:11]
-
-            if qid not in messages:
-                messages[qid] = PostfixMessage(timestamp=dtime, queue_id=qid)
-            parsed = await parse_line(msg)
-            messages[qid].merge(parsed)
-
-            if parsed.get('mail_to') and (parsed.get('status') or {}).get('code'):
-                recipient = parsed['mail_to']
-                entry = {
-                    'mail_to': recipient,
-                    'code': parsed['status'].get('code'),
-                    'message': parsed['status'].get('message') or '',
-                }
-                alias_map = messages[qid].get('mail_to_alias') or {}
-                if recipient in alias_map:
-                    entry['mail_to_alias'] = alias_map[recipient]
-                multiple_recipient_statuses[qid][recipient] = entry
-
-            if settings.mta == 'exchange':
-                messages[qid]['mail_to'] = messages[qid]['mail_to'].replace(',', '')
-
-            messages[qid].lines.append(PostfixLog(timestamp=dtime, queue_id=qid, message=msg))
-
+    log.info('Finished parsing log file %s', logfile)
     multiple_recipients = defaultdict(list)
     multiple_recipients_qids = []
     for qid, statuses in multiple_recipient_statuses.items():
@@ -276,26 +669,6 @@ async def import_log(logfile: str) -> Dict[str, object]:
             else:
                 multiple_recipients[qid].append(entry['mail_to'])
 
-    parse_position = None
-    if remember_position:
-        try:
-            final_signature = _log_file_signature(logfile)
-        except OSError:
-            final_signature = None
-        if final_signature is not None:
-            new_end = end_offset if end_offset >= start_offset else start_offset
-            parse_position = dict(final_signature)
-            parse_position['offset'] = new_end
-            new_bytes = max(0, new_end - start_offset)
-            if new_bytes:
-                log.info(
-                    'Parsed %d new byte(s) from %s (byte %d -> %d)',
-                    new_bytes, logfile, start_offset, new_end,
-                )
-            else:
-                log.info('No new complete log lines in %s since byte %d', logfile, start_offset)
-
-    log.info('Finished parsing log file %s', logfile)
     return {
         'messages': messages,
         'multiple_recipients_qids': multiple_recipients_qids,
@@ -307,7 +680,6 @@ async def import_log(logfile: str) -> Dict[str, object]:
         },
         'parse_position': parse_position,
     }
-
 
 # Matches RFC 2047 encoded words; group 4 is "?=", or the end of a truncated log line
 _ENCODED_WORD_RE = re.compile(r'=\?([^?]+)\?([BbQq])\?([^?]*)(\?=|$)', re.IGNORECASE)
@@ -463,6 +835,7 @@ async def _import_phase():
 
     save_list = []
     skipped_incomplete = 0
+    prepare_errors = 0
     for m in msg_list:
         try:
             # Queue data is only complete once a final delivery status is logged
@@ -488,6 +861,7 @@ async def _import_phase():
                 m['status']['message'] = 'multiple, see log lines below'
             save_list.append(save_obj('sent_mail', m, primary='id', onconflict=OnConflict.UPDATE))
         except Exception:
+            prepare_errors += 1
             log.exception('Error while preparing email %s', m)
 
     if skipped_incomplete:
@@ -500,7 +874,12 @@ async def _import_phase():
         log.error('%d message(s) failed to save. First error: %s', len(errors), errors[0])
         raise RuntimeError(f'{len(errors)} message(s) failed to save') from errors[0]
 
-    if import_output.get('parse_position') is not None:
+    if prepare_errors:
+        log.warning(
+            'Not saving parse position because %d message(s) failed preparation; they will be retried on the next parse',
+            prepare_errors,
+        )
+    elif import_output.get('parse_position') is not None:
         _save_parse_position(import_output['parse_position'])
 
 

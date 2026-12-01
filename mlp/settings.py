@@ -103,6 +103,8 @@ parse_interval = env_int('PARSE_INTERVAL', 1)
 # remember log byte position between parser runs to only parse new lines
 parse_remember_position = env_bool('PARSE_REMEMBER_POSITION', False)
 parse_position_file = env('PARSE_POSITION_FILE', '/tmp/mlp_parse_position')
+# glob (relative to the log directory) used to discover rotated logs; empty => <log filename>*
+parse_rotated_glob = env('PARSE_ROTATED_GLOB', '')
 
 # marker written after each parse so the GUI can refresh without auto-refresh timers
 parse_done_file = env('PARSE_DONE_FILE', '/tmp/mlp_parse_done')

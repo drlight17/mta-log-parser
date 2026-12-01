@@ -1,4 +1,6 @@
 Ver. 2.0.0
+- ~~BUG: keep the remembered parse position unchanged when message preparation fails so those lines are retried~~
+- ~~BUG: drain rotated logs from their last remembered offset before the current file, with a pending-file queue, inode/content matching, gzip and copytruncate support, so no lines are lost during rotation~~
 - ~~NEW: optionally remember the log byte position between parser runs with PARSE_REMEMBER_POSITION (default false), parsing only new lines and logging resume/save actions~~
 - ~~BUG: derive multi-recipient lists from unique per-recipient statuses so aliased retries and first-recipient lines no longer create duplicate or missing entries; capture Exim routing-defer recipients for current per-recipient statuses~~
 - ~~BUG: render each per-recipient detailed status with the same numbered recipient, status-code and status-message layout as single-status messages~~
