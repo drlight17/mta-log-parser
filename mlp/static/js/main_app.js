@@ -2898,21 +2898,39 @@ const app = Vue.createApp({
                 }
                 window.app.multiple_status_localize($('#email-metadata code'));
 
+                // The status <td> is reused by Vue between modals, so its inline
+                // background must be reset explicitly to avoid a stale color.
+                var status_cell = $('#email-metadata #status_code').parent();
+                var multiple_status = $('#email-metadata .recipient-status-list').length > 0;
+                if (!status_cell.length) {
+                    status_cell = $('#email-metadata .recipient-status-list').closest('td');
+                }
+
                 if (this.settings.colored) {
-                    var brightness = 0;
-                    if (this.settings.dark) {
-                        brightness = -40;
+                    var brightness = this.settings.dark ? -40 : 0;
+                    var status_colors = this.settings.status_color || {};
+                    var status_color = function (code) {
+                        var color = status_colors[code];
+                        return color ? window.app.shadeColor(color, brightness) : '';
+                    };
+                    if (multiple_status) {
+                        // Multiple recipients: keep the cell neutral and color each detailed status
+                        status_cell.css('background-color','inherit');
+                        $('#email-metadata .recipient-status-code').each(function () {
+                            var code = $(this).attr('data-status-code') || $(this).text().trim();
+                            $(this).closest('.recipient-status').css('background-color', status_color(code) || 'inherit');
+                        });
+                    } else {
+                        status_cell.css('background-color', status_color(m[index].status.code));
                     }
-                    //$('#email-metadata td:contains("'+m[index].status.code+'")').css('background-color',this.shadeColor(this.settings.status_color[m[index].status.code],brightness));
-                    $('#email-metadata #status_code').parent().css('background-color',this.shadeColor(this.settings.status_color[m[index].status.code],brightness));
-                    $('#mail-modal .header').css('background-color',this.shadeColor(this.settings.status_color[m[index].status.code],brightness));
+                    $('#mail-modal .header').css('background-color',status_color(m[index].status.code));
 
 
                 } else {
                     // change to inherit due to dark mode changes
-                    //$('#email-metadata td:contains("'+m[index].status.code+'")').css('background-color','inherit');
-                    $('#email-metadata #status_code').parent().css('background-color','inherit');
+                    status_cell.css('background-color','inherit');
                     $('#mail-modal .header').css('background-color','inherit');
+                    $('#email-metadata .recipient-status').css('background-color','inherit');
                 }
 
                 // status localize
