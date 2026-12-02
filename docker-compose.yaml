@@ -1,22 +1,25 @@
-# compose file for deploy
-version: '3.9'
-
+# compose file for building image
 services:
   mlp:
-    image: drlight17/mta-log-parser:latest
     container_name: mta-log-parser
+    build:
+      context: .
+      dockerfile: Dockerfile
     command: /app/run.sh ${COMMAND}
     ports:
       - ${PORT}:${PORT}
     restart: always
     volumes:
-      - ./.env:/app/.env
+      - .:/app
       - /tmp:/tmp
+      - /etc/localtime:/etc/localtime:ro
       - ${MAIL_LOG_PATH}:${MAIL_LOG_PATH}
+      - ./brand:/app/mlp/static/images/brand
     depends_on:
       - rethinkdb
     networks:
       - internal
+
 
   rethinkdb:
     image: rethinkdb:2.4
@@ -26,6 +29,7 @@ services:
     restart: always
     volumes:
       - ./:/data
+      - /etc/localtime:/etc/localtime:ro
     networks:
       - internal
 

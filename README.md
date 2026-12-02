@@ -1,4 +1,4 @@
-<h1><img align="center" width="100" height="60" src="https://raw.githubusercontent.com/drlight17/mta-log-parser/master/mlp/static/images/logo.png"> MTA Log Parser with Web UI</h1>
+<h1><img align="center" height="60" src="mlp/static/images/logo.png"> MTA Log Parser with Web UI</h1>
 
 
 
@@ -20,18 +20,20 @@ There's also no requirement to run both the Web UI and the actual log parser/imp
 parsed data is kept in RethinkDB - thus you can run the WebUI on a separate server as long as it has access to the
 RethinkDB server. Dockerized however is designed to run on the same server, but you can simply edit Dockerfile and docker-compose.yaml to your needs.
 
-![Screenshot of Log View Dark Web UI](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot3.JPG)
+<h2>GUI Screenshots</h2>
 
-![Screenshot of Email Show Modal Dark](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot4.JPG)
-
-![Screenshot of summaries and stats Dark](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot5.JPG)
-
-![Screenshot of Log View Web UI](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot1.JPG)
-
-![Screenshot of Email Show Modal](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot2.JPG)
-
-![Screenshot of summaries and stats](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot6.JPG)
-
+<img align="center" src="Screenshot1.png">
+<div align="center" ><em>1. Log View Dark Web UI</em></div>
+<br>
+<img align="center" src="Screenshot2.png">
+<div align="center" ><em>2. Email Show Modal Dark</em>em></div>
+<br>
+<img align="center" src="Screenshot3.png">
+<div align="center" ><em>3. Summaries and stats</em>em></div>
+<br>
+<img align="center" src="Screenshot4.png">
+<div align="center" ><em>4. XLS table export dialogue</em>em></div>
+<br>
 
 Dockerized usage (recommended for production and development)
 ========
@@ -59,12 +61,15 @@ nano .env
 # To build and run app with web GUI run
 docker-compose up -d
 
+# Containers use the host timezone via /etc/localtime. Set LOG_TIMEZONE (e.g. Europe/Moscow) to interpret log timestamps that have no explicit GMT/UTC zone; the parser stores normalized UTC timestamps.
+
 # To stop app with web GUI app run
 docker-compose down
 
-# To schedule log parsing add to your crontab (every minute in example)
-crontab -e
-*/1  *   *   *   *   docker exec -t mta-log-parser flock /tmp/lck_mlp /app/run.sh cron
+# Log parsing runs automatically inside the container every PARSE_INTERVAL minutes (default 1).
+# Set PARSE_INTERVAL in .env (0 disables the loop). Use the "Parse now" GUI button to run it immediately.
+# Set PARSE_REMEMBER_POSITION=true to resume from the last remembered log byte position and parse only new lines (default false).
+# Rotated files matching PARSE_ROTATED_GLOB (default: <MAIL_LOG_FILENAME>*) are drained too; gzip is supported, other compression formats are kept queued with a warning. Use logrotate delaycompress or keep rotated files long enough for the parser to catch up.
 
 
 
@@ -91,7 +96,7 @@ Currently displayed table could be exported to xls file for further usage by usi
 Dockerized upgrade version
 ========
 
-Simply run upgrade.sh
+Simply run upgrade.sh. It downloads `example.env` from the latest GitHub tag, backs up the current `.env`, merges configured values into the new template, and recreates the containers.
 
 **Application will detect the finished upgrade procedure and will be forced to clear all cached data, cookies and will logout current user session!**
 
@@ -127,12 +132,9 @@ cp example.env .env
 # to the password you want to use to log into the web application.
 nano .env
 
-# Add a crontab entry to run the parse/import script every minute or so
-# You should use a file lock utility such as `flock` (included by default on Ubuntu) or `lckdo` to prevent the
-# cron overlapping if there's a lot to parse.
-
-crontab -e
-# *  *   *   *   *    flock /tmp/lck_mailparser /home/mailparser/mta-log-parser/run.sh cron
+# The production service runs the parser loop automatically every PARSE_INTERVAL minutes
+# (default 1, set it in .env; 0 disables the loop). The GUI "Parse now" button starts it immediately.
+# `./run.sh parse` still runs a single import manually.
 
 ####
 # DEVELOPMENT
@@ -163,6 +165,12 @@ location /logs/ {
    proxy_pass http://domain.org:8487;
 }
 ```
+Custom parser regular expressions
+=================================
+Built-in parser expressions for the selected `MTA` can be overridden from `.env` without editing source. See the `PARSER_*_REGEX` block in `example.env`. The main matcher (`PARSER_MATCH_REGEX`) must keep group 1 = queue/message id and group 2 = log message, and field matchers must keep their existing group order. Empty values use the built-in pattern; an invalid expression stops the parser with a clear error.
+
+Note: Postfix logs `warning: header Subject:` lines with the header value truncated to 200 characters (`%.200s` in Postfix `cleanup`). Subjects longer than that cannot be fully recovered from the MTA log; the parser decodes and shows as much as was logged. Systems that read the full message (such as rspamd) can show the complete subject.
+
 Etc
 ========
 More info will be published in the [project wiki](https://github.com/drlight17/mta-log-parser/wiki).
@@ -174,9 +182,9 @@ This project is licensed under the **GNU AGPL v3**
 For full details, please see `LICENSE.txt` and `AGPL-3.0.txt`.
 
 # 💰 Support
-This application is absolutely free. But any attention motivates me to support the application. You can send a donation of $1 or more to a TON wallet:
+This application is absolutely free. But any attention motivates me to support the application. You can send any donation to a Sber card (Yuri Olegovich S.):
 ```
-UQBz_YJrj5-PCpYIqr7wsdspdSgrzETS02N2t0KSo1njX0FJ
+2202 2021 5875 7462
 ```
 and/or [![GitHub stars](https://img.shields.io/github/stars/drlight17/mta-log-parser.svg?style=social&label=Star&logo=github)](https://github.com/drlight17/mta-log-parser) this repository. 
 

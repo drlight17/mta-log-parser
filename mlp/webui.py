@@ -11,13 +11,25 @@ Copyright::
     |        Core Developer(s):                         |
     |                                                   |
     |          (+)  Chris (@someguy123) [Privex]        |
+    |          (+)  Yuri Samoilov (@drlight17)          |
     |                                                   |
     +===================================================+
 
 """
+import asyncio
+import fcntl
+import hmac
+import io
 import json
 import os.path
-from dataclasses import dataclass, field
+import platform
+import re
+import secrets
+import socket
+import sys
+import urllib.request
+from dataclasses import asdict, dataclass, field
+from datetime import timedelta, timezone
 from typing import List, Union, Mapping, Tuple
 
 import rethinkdb.query
@@ -25,24 +37,18 @@ import logging
 
 from rethinkdb.net import DefaultConnection
 
-from mlp.main import VERSION, lockfile
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from mlp.main import VERSION
 from mlp import settings, api
 
 from mlp.exceptions import APIException
 from mlp.core import get_rethink, __STORE
-from quart import Quart, session, redirect, render_template, request, flash, jsonify
-from privex.helpers import random_str, empty, filter_form, DictDataClass, DictObject
-# for timestamp process
-from datetime import datetime, timedelta, timezone
+from quart import Quart, session, redirect, render_template, request, jsonify, send_file
 
-from dateutil import parser
-# TODO dayjs? as moment is deprecated
 import moment
-
-# add ldap support 
 import ldap
-
-# temp for time measurements
+from ldap.filter import escape_filter_chars
 import time
 
 log = logging.getLogger(__name__)
@@ -51,17 +57,23 @@ app = Quart(__name__)
 
 # add path prefix
 PREFIX = settings.path_prefix
+PARSER_LOCK = '/tmp/lck_mlp'
+LICENSE_PRODUCT = 'MTA Log Parser'
+LICENSE_USER_AGENT = f'{LICENSE_PRODUCT} {VERSION} ({socket.gethostname()}/{platform.machine()}/{platform.system()})'
+_DONATE_LICENSE_CACHE = {'ts': 0.0, 'valid': False, 'token': ''}
+BRAND_EXTENSIONS = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml'}
+MAX_BRAND_LOGO_SIZE = 2 * 1024 * 1024
 new_static_path = PREFIX+"/static"
 app.static_url_path = new_static_path
 
-'''for rule in app.url_map.iter_rules('static'):
-    app.url_map._rules.remove(rule)  # There is probably only one.'''
-
-# version to static files
+# version to static files (file mtime busts browser caches on every change)
 @app.template_filter('version')
 def version_filter(filename):
-  newfilename = filename+"?v="+VERSION
-  return newfilename
+    try:
+        version = int(os.path.getmtime(os.path.join(app.static_folder, filename)))
+    except (OSError, TypeError):
+        version = VERSION
+    return f"{filename}?v={version}"
 
 app.url_map._rules_by_endpoint['static'] = []
 
@@ -69,7 +81,157 @@ app.add_url_rule(f'{new_static_path}/<path:filename>',
                  endpoint='static',
                  view_func=app.send_static_file)
 
+
+def _uploaded_brand_logo():
+    try:
+        for name in os.listdir(settings.brand_dir):
+            if name.startswith('brand_logo.') and os.path.splitext(name)[1].lower() in BRAND_EXTENSIONS:
+                return os.path.join(settings.brand_dir, name)
+    except OSError:
+        return None
+    return None
+
+
+def _brand_logo_file():
+    uploaded = _uploaded_brand_logo()
+    if uploaded:
+        return uploaded
+    if settings.brand_logo_path and os.path.isfile(settings.brand_logo_path):
+        return settings.brand_logo_path
+    return os.path.join(app.static_folder, 'images', 'logo.png')
+
+
+def _brand_logo_mime(path=None):
+    path = path or _brand_logo_file()
+    return BRAND_EXTENSIONS.get(os.path.splitext(path)[1].lower(), 'image/png')
+
+
+@app.template_global()
+def brand_logo_url():
+    path = _brand_logo_file()
+    try:
+        version = os.stat(path).st_mtime_ns
+    except OSError:
+        version = VERSION
+    return f'{PREFIX}/brand_logo?v={version}'
+
+
+@app.template_global()
+def brand_logo_mime():
+    return _brand_logo_mime()
+
+
+@app.template_global()
+def brand_logo_uploaded():
+    return _uploaded_brand_logo() is not None
+
+
+@app.route(f'{PREFIX}/brand_logo', methods=['GET'])
+async def brand_logo():
+    path = _brand_logo_file()
+    if not os.path.isfile(path):
+        return '', 404
+    response = await send_file(path, mimetype=_brand_logo_mime(path), conditional=True)
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    return response
+
+
+@app.route(f'{PREFIX}/api/brand_logo', methods=['POST'])
+async def api_brand_logo_upload():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    if await _require_auth():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    files = await request.files
+    upload = files.get('logo')
+    if upload is None or not upload.filename:
+        return jsonify({'error': 'missing_file'}), 400
+
+    ext = os.path.splitext(upload.filename)[1].lower()
+    if ext not in BRAND_EXTENSIONS:
+        return jsonify({'error': 'unsupported_type'}), 400
+
+    data = upload.read(MAX_BRAND_LOGO_SIZE + 1)
+    if len(data) > MAX_BRAND_LOGO_SIZE:
+        return jsonify({'error': 'too_large'}), 413
+
+    if ext == '.svg':
+        text = data.decode('utf-8', errors='ignore')
+        lower = text.lower()
+        if '<svg' not in lower or re.search(r'<script|\son\w+\s*=|javascript:', lower):
+            return jsonify({'error': 'invalid_svg'}), 400
+    elif ext == '.png':
+        if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+            return jsonify({'error': 'invalid_png'}), 400
+    elif ext in ('.jpg', '.jpeg'):
+        if not data.startswith(b'\xff\xd8\xff'):
+            return jsonify({'error': 'invalid_jpeg'}), 400
+        try:
+            from PIL import Image
+            image = Image.open(io.BytesIO(data)).convert('RGBA')
+            output = io.BytesIO()
+            image.save(output, format='PNG', optimize=True)
+            data = output.getvalue()
+            ext = '.png'
+        except ImportError:
+            return jsonify({'error': 'unsupported_type'}), 400
+        except Exception:
+            return jsonify({'error': 'invalid_jpeg'}), 400
+
+    try:
+        os.makedirs(settings.brand_dir, exist_ok=True)
+        for name in os.listdir(settings.brand_dir):
+            if name.startswith('brand_logo.'):
+                try:
+                    os.remove(os.path.join(settings.brand_dir, name))
+                except OSError:
+                    pass
+        destination = os.path.join(settings.brand_dir, 'brand_logo' + ext)
+        with open(destination, 'wb') as logo_file:
+            logo_file.write(data)
+    except OSError:
+        log.exception('Could not save uploaded brand logo')
+        return jsonify({'error': 'save_failed'}), 500
+
+    return jsonify({'status': 'ok'})
+
+
+@app.route(f'{PREFIX}/api/brand_logo', methods=['DELETE'])
+async def api_brand_logo_remove():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    if await _require_auth():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    removed = False
+    try:
+        for name in os.listdir(settings.brand_dir):
+            if name.startswith('brand_logo.'):
+                try:
+                    os.remove(os.path.join(settings.brand_dir, name))
+                    removed = True
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return jsonify({'status': 'ok', 'removed': removed})
+
+
 app.secret_key = settings.secret_key
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=365)
+
+if settings.insecure_secret_key:
+    _secret_msg = 'SECRET_KEY is unset or uses a default value. Set a strong random SECRET_KEY in your environment.'
+    if settings.DEBUG:
+        log.warning(_secret_msg)
+    else:
+        log.critical(_secret_msg)
+        raise RuntimeError(_secret_msg)
 
 Table = rethinkdb.query.ast.Table
 RqlQuery = rethinkdb.query.ast.RqlQuery
@@ -78,7 +240,6 @@ QueryOrTable = Union[Table, RqlQuery]
 
 @app.route(f'{PREFIX}/', methods=['GET'])
 async def index():
-    # print(settings.mail_domain)
     NOTIE_MESSAGE = await _process_notie()
 
     if 'admin' in session:
@@ -98,71 +259,76 @@ async def index():
         return await render_template('login.html', settings=settings, NOTIE_MESSAGE=NOTIE_MESSAGE, VERSION=VERSION)
     
 
-'''@app.route(f'{PREFIX}/register_new', methods=['GET'])
-async def register_new():
-    if 'admin' in session:
-        return await render_template('register.html', VUE_DEBUG=settings.vue_debug, settings=settings, VERSION=VERSION, LOGIN=session['login'])
-    session['NOTIE_MESSAGE'] = "unauth"
-    return redirect(f'{PREFIX}/')'''
-
-
 @app.route(f'{PREFIX}/register', methods=['POST'])
 async def register():
 
     frm = await request.form
-    #print(frm)
-    #if 'act_type' not in frm
-    #if frm.get('password') == frm.get('password2'):
-    if frm.get('act_type') == "delete":
-        status = await edit_user(frm.get('login'),frm.get('password'),1)
-    else:
-        status = await edit_user(frm.get('login'),frm.get('password'),0)
+    login_name = (frm.get('login') or '').strip()
+    password = frm.get('password') or ''
+    password2 = frm.get('password2') or ''
+    act_type = frm.get('act_type')
+    is_admin = 'admin' in session
 
-    #print(status)
-    #else:
-    #    session['NOTIE_MESSAGE'] = "passwords_not_same"
-    #    return redirect(f'{PREFIX}/')
-    if status['inserted'] != 0:
+    # Local account management is disabled when LDAP is used for authentication
+    if settings.ldap_connect:
+        session['NOTIE_MESSAGE'] = "unauth_ldap" if is_admin else "unauth"
+        return redirect(f'{PREFIX}/emails' if is_admin else f'{PREFIX}/')
+
+    if is_admin:
+        auth_response = await _require_auth()
+        if auth_response:
+            return auth_response
+    # Anonymous visitors may only create the very first user
+    elif act_type == 'delete' or await check_user_pass(None, None, 0) == 1:
+        session['NOTIE_MESSAGE'] = "unauth"
+        return redirect(f'{PREFIX}/')
+
+    redirect_to = f'{PREFIX}/auth' if is_admin else f'{PREFIX}/'
+
+    if not login_name or (act_type != 'delete' and not password):
+        session['NOTIE_MESSAGE'] = "user_creation_error"
+        return redirect(redirect_to)
+    if act_type != 'delete' and password != password2:
+        session['NOTIE_MESSAGE'] = "user_creation_error"
+        return redirect(redirect_to)
+
+    if act_type == "delete":
+        status = await edit_user(login_name, password, 1)
+    else:
+        status = await edit_user(login_name, password, 0)
+
+    if status.get('inserted'):
         session['NOTIE_MESSAGE'] = "user_created"
-        '''if frm.get('act_type') is None:
-            return redirect(f'{PREFIX}/')'''
-    elif status['unchanged'] != 0 or status['replaced'] != 0:
+    elif status.get('unchanged') or status.get('replaced'):
         session['NOTIE_MESSAGE'] = "user_edited"
-    elif status['deleted'] != 0:
+    elif status.get('deleted'):
         session['NOTIE_MESSAGE'] = "user_deleted"
-        # check if no user left
-        auth_status = await check_user_pass(None, None, 0)
-        if auth_status == 0:
-            print("No users left. We must log out!")
+        if await check_user_pass(None, None, 0) == 0:
+            log.info("No users left, logging out")
             session['NOTIE_MESSAGE'] = "no_users_found"
             return redirect(f'{PREFIX}/logout')
     else:
         session['NOTIE_MESSAGE'] = "user_creation_error"
 
-    if frm.get('act_type') is None:
-            return redirect(f'{PREFIX}/')
+    if act_type is None:
+        return redirect(f'{PREFIX}/')
 
     return redirect(f'{PREFIX}/auth')
 
 @app.route(f'{PREFIX}/login', methods=['POST'])
 async def login():
 
-    
     frm = await request.form
-    # check if LDAP is configured
     if not settings.ldap_connect:
-        auth_status = await check_user_pass(frm.get('login'),frm.get('password'), 1)
+        auth_status = await check_user_pass(frm.get('login'), frm.get('password'), 1)
     else:
-        auth_status = await ldap_auth(frm.get('login'),frm.get('password'),1)
-    
+        auth_status = await ldap_auth(frm.get('login'), frm.get('password'), 1)
 
-    #if frm.get('password') == settings.admin_pass and frm.get('login') == 'admin':
     if auth_status == 1:
+        session.clear()
+        session.permanent = bool(frm.get('remember'))
         session['login'] = frm.get('login')
-        #session['password'] = frm.get('password')
-        session['admin'] = random_str()
-        #print(session)
-        
+        session['admin'] = secrets.token_urlsafe(32)
         return redirect(f'{PREFIX}/emails')
     elif auth_status == 0:
         session['NOTIE_MESSAGE'] = "pass_error"
@@ -193,29 +359,30 @@ async def emails_ui():
 
     NOTIE_MESSAGE = await _process_notie()
 
-    # check if current user exists
-    # check if LDAP is configured
-    if not settings.ldap_connect:
-        auth_status = await check_user_pass(session['login'], None, 2)
-    else:
-        auth_status = await ldap_auth(session['login'], None, 2)
-    if auth_status == 0 or auth_status == 3 or auth_status == 2:
-        #print("Current user wasnt found. Force log out!")
-        return redirect(f'{PREFIX}/logout')
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
 
     return await render_template('emails.html', VUE_DEBUG=settings.vue_debug, NOTIE_MESSAGE=NOTIE_MESSAGE, ARGS=ARGS, settings=settings, VERSION=VERSION, LOGIN=session['login'])
+
+
+def _parser_running():
+    try:
+        with open(PARSER_LOCK, 'a') as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        return False
+    return False
 
 
 @app.route(f'{PREFIX}/api/process_check', methods=['GET'])
 @app.route(f'{PREFIX}/api/process_check/', methods=['GET'])
 async def process_check():
-    if settings.gui_refresh_block:
-        if os.path.isfile(lockfile):
-            return {'processing': True }
-        else:
-            return {'processing': False }
-    else:
-        return {'processing': False }
+    return {'processing': bool(_parser_running())}
 
 @app.route(f'{PREFIX}/auth', methods=['GET'])
 @app.route(f'{PREFIX}/auth/', methods=['GET'])
@@ -227,17 +394,14 @@ async def auth_ui():
 
     NOTIE_MESSAGE = await _process_notie()
 
-    if not settings.ldap_connect:
-        auth_status = await check_user_pass(session['login'],None, 2)
-    else:
+    if settings.ldap_connect:
         session['NOTIE_MESSAGE'] = "unauth_ldap"
         return redirect(f'{PREFIX}/emails')
-        #auth_status = await ldap_auth(session['login'], None, 2)
-    if auth_status == 0 or auth_status == 3 or auth_status == 2:
-        #print("Current user wasnt found. Force log out!")
-        return redirect(f'{PREFIX}/logout')
 
-    #print(session['NOTIE_MESSAGE'])
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+
     return await render_template('edit.html', VUE_DEBUG=settings.vue_debug, NOTIE_MESSAGE=NOTIE_MESSAGE, settings=settings, VERSION=VERSION, LOGIN=session['login'])
 
 
@@ -247,7 +411,9 @@ async def logout():
         session['NOTIE_MESSAGE'] = "unauth"
         return redirect(f'{PREFIX}/')
 
-    del session['admin']
+    session.pop('admin', None)
+    session.pop('login', None)
+    session.permanent = False
     if 'NOTIE_MESSAGE' not in session:
         session['NOTIE_MESSAGE'] = "logged_out"
         
@@ -255,7 +421,7 @@ async def logout():
 
 
 @dataclass
-class PageResult(DictDataClass):
+class PageResult:
     result: Union[list, dict, str, int, float] = field(default_factory=list)
     error: bool = False
     error_code: str = None
@@ -266,20 +432,20 @@ class PageResult(DictDataClass):
     message: List[str] = field(default_factory=list)
     messages: List[str] = field(default_factory=list)
     
-    raw_data: Union[dict, DictObject] = field(default_factory=DictObject, repr=False)
+    raw_data: dict = field(default_factory=dict, repr=False)
     # ^ The raw, unmodified data that was passed as kwargs, as a dictionary
     
     def to_json_dict(self) -> dict:
-        d = dict(self)
-        
+        d = asdict(self)
+
         if not d['error']:
-            if 'error_code' in d and empty(d['error_code'], True, True):
-                del d['error_code']
-            if 'messages' in d and empty(d['messages'], True, True):
-                del d['messages']
-            if 'message' in d and empty(d['message'], True, True):
-                del d['message']
-        
+            if not d.get('error_code'):
+                d.pop('error_code', None)
+            if not d.get('messages'):
+                d.pop('messages', None)
+            if not d.get('message'):
+                d.pop('message', None)
+
         return d
     
     def to_json(self, indent=4, **kwargs) -> str:
@@ -288,53 +454,144 @@ class PageResult(DictDataClass):
 
 @app.route(f'{PREFIX}/api/auth', methods=['GET'])
 async def api_auth():
-    if 'admin' not in session:
+    if 'admin' not in session or settings.ldap_connect:
         session['NOTIE_MESSAGE'] = "unauth"
-        return redirect(f'{PREFIX}/')
+        return jsonify({'error': 'unauthorized'}), 401
 
-    if not settings.ldap_connect:
-        auth_status = await check_user_pass(session['login'],None, 2)
-    else:
+    if await _require_auth():
         session['NOTIE_MESSAGE'] = "unauth"
-        return redirect(f'{PREFIX}/')
-        #auth_status = await ldap_auth(session['login'], None, 2)
-    if auth_status == 0 or auth_status == 3 or auth_status == 2:
-
-        #print("Current user wasnt found. Force log out!")
-        return redirect(f'{PREFIX}/logout')
+        return jsonify({'error': 'unauthorized'}), 401
 
     r, conn, r_q = await get_rethink()
     r_q: rethinkdb.query
 
-    _sm = r.table('auth')
-    _sm = await _sm.run(conn, array_limit=settings.rethink_arr_limit)
+    # Password hashes must never leave the server
+    query = r.table('auth').pluck('id')
+    result = await query.run(conn, array_limit=settings.rethink_arr_limit)
 
-    sm = []
-    if type(_sm) is list:
-        sm = list(_sm)
+    if isinstance(result, list):
+        accounts = [dict(s) for s in result]
     else:
-        async for s in _sm:
-            sm.append(dict(s))
+        accounts = [dict(s) async for s in result]
 
-    #print(sm)
+    return jsonify(accounts)
 
-    return jsonify(sm)
+
+@app.route(f'{PREFIX}/api/parse', methods=['POST'])
+async def api_parse():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    if await _require_auth():
+        return jsonify({'error': 'unauthorized'}), 401
+
+    project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            'flock', '-n', PARSER_LOCK, sys.executable, 'manage.py', 'parse',
+            cwd=project_dir,
+        )
+    except Exception:
+        log.exception('Failed to start parser process')
+        return jsonify({'error': 'failed'}), 500
+
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=50)
+    except asyncio.TimeoutError:
+        return jsonify({'status': 'started'})
+
+    if proc.returncode == 1:
+        return jsonify({'error': 'busy'}), 409
+    if proc.returncode != 0:
+        return jsonify({'error': 'failed'}), 500
+    return jsonify({'status': 'finished'})
+
+
+def _parse_done_marker():
+    try:
+        with open(settings.parse_done_file, 'r') as marker:
+            return marker.read().strip()
+    except OSError:
+        return ''
+
+
+def _next_parse_in():
+    if settings.parse_interval <= 0:
+        return None
+    try:
+        with open(settings.parse_next_file, 'r') as marker:
+            next_ts = float(marker.read().strip())
+    except (OSError, ValueError):
+        return None
+    return max(0, int(next_ts - time.time()))
+
+
+@app.route(f'{PREFIX}/api/parse_status', methods=['GET'])
+async def api_parse_status():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    running = bool(_parser_running())
+    response = jsonify({
+        'running': running,
+        'marker': _parse_done_marker(),
+        'interval': settings.parse_interval,
+        'next_parse_in': None if running else _next_parse_in(),
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+async def _donate_license_valid():
+    token = settings.donate_token
+    if not token:
+        return False
+
+    now = time.time()
+    cache = _DONATE_LICENSE_CACHE
+    if cache['token'] == token and now - cache['ts'] < 3600:
+        return cache['valid']
+
+    def check_license():
+        url = settings.license_server_url.rstrip('/') + '/api'
+        payload = json.dumps({'key': token, 'action': 'validate'}).encode('utf-8')
+        request_obj = urllib.request.Request(
+            url, data=payload, method='POST',
+            headers={
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'User-Agent': LICENSE_USER_AGENT,
+            },
+        )
+        with urllib.request.urlopen(request_obj, timeout=5) as response_obj:
+            data = json.loads(response_obj.read().decode('utf-8'))
+        return bool(data.get('valid')) and data.get('product') == LICENSE_PRODUCT
+
+    try:
+        valid = await asyncio.to_thread(check_license)
+    except Exception:
+        # Fail closed: a licensed user should not see the donation prompt when the server is unavailable
+        log.warning('Could not validate DONATE_TOKEN with the license server, suppressing the donate dialog')
+        valid = True
+
+    cache.update(ts=now, valid=valid, token=token)
+    return valid
+
+
+@app.route(f'{PREFIX}/api/donate_status', methods=['GET'])
+async def api_donate_status():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    licensed = await _donate_license_valid() if settings.donate_token else False
+    response = jsonify({'show': not licensed, 'licensed': licensed})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 # All GET params are used for api/stats?status=reject
 @app.route(f'{PREFIX}/api/stats', methods=['GET'])
 async def api_stats():
-    
-    if 'admin' not in session:
-        session['NOTIE_MESSAGE'] = "unauth"
-        return redirect(f'{PREFIX}/')
 
-    if not settings.ldap_connect:
-        auth_status = await check_user_pass(session['login'],None, 2)
-    else:
-        auth_status = await ldap_auth(session['login'], None, 2)
-    if auth_status == 0 or auth_status == 3 or auth_status == 2:
-        #print("Current user wasnt found. Force log out!")
-        return redirect(f'{PREFIX}/logout')
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
 
     r, conn, r_q = await get_rethink()
     r_q: rethinkdb.query
@@ -343,238 +600,128 @@ async def api_stats():
     frm = dict(request.args)
     start_time = time.time()
 
+    _sm = _apply_text_filters(_sm, frm, r_q)
+
     if 'statuses' in frm:
-        
-        response = str(frm.pop("statuses"))
-        #del frm['statuses']
+        status = str(frm.pop('statuses'))
+        count = await _sm.get_all(status, index='status_code').count().run(conn, array_limit=settings.rethink_arr_limit)
+        log.debug('Status %s count query took %.2fs', status, time.time() - start_time)
+        return {status: count}
 
-        #print(str(frm.pop('status')))
-        # without index
-        #_sm = await _sm.filter(lambda m: m["status"]["code"] == response).count().run(conn, array_limit=settings.rethink_arr_limit)
-        # with index
-        #_sm, res = await _paginate_query(_sm, frm, rt_conn=conn, rt_query=r_q, order_by=order_by, order_dir=order_dir)
-        _sm = await _sm.get_all(response, index = 'status_code').count().run(conn, array_limit=settings.rethink_arr_limit)
+    if 'filtered_statuses' in frm:
+        del frm['filtered_statuses']
+        statuses = ['sent', 'deferred', 'reject', 'bounced', 'unknown', 'multiple']
+        filtered = await _process_filters(1, r_q=r_q, query=_sm, frm=frm)
+        counts = {}
+        for status in statuses:
+            counts[status] = await filtered.filter(
+                lambda m: m['status']['code'] == status
+            ).count().run(conn, array_limit=settings.rethink_arr_limit)
+        log.debug('Filtered statuses query took %.2fs', time.time() - start_time)
+        return jsonify(counts)
 
-        #print(_sm)
-        end_time = time.time()
-        elapsed_time = end_time - start_time
-        print("\nStatus "+response+" query is completed in {:.2f} seconds".format(elapsed_time))
-        return {response: _sm}
     if 'top_senders' in frm:
         del frm['top_senders']
-        '''if 'log_lines' in frm:
-            del frm['log_lines']'''
-        if 'equal' in frm:
-            equal = str(frm['equal'])
-            #del frm['equal']
-
-        if 'log_lines' in frm:
-            mode = 1
-            search_string = str(frm.pop('log_lines'))#.lower()
-
-            if equal == 'true':
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-            else:
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-            
-            ids = []
-            async for f in found_strings:
-                ids.append(f['queue_id'])
-            #_sm = _sm.filter(lambda doc: r_q.expr(ids).contains(doc['queue_id']))
-            # new much more effective query method
-            _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
-        else:
-            mode = 0
-
-
+        mode = 1
         exclude_list = []
-
         if 'filtered_top_senders_excluded' in frm:
-            exclude_list = json.loads(frm['filtered_top_senders_excluded'])
+            try:
+                exclude_list = json.loads(frm['filtered_top_senders_excluded'])
+            except (ValueError, TypeError):
+                exclude_list = []
             del frm['filtered_top_senders_excluded']
+        if not isinstance(exclude_list, list):
+            exclude_list = []
 
+        senders_query = await _process_filters(mode, r_q=r_q, query=_sm, frm=frm)
+        senders_result = await senders_query.pluck('mail_from').distinct().run(conn, array_limit=settings.rethink_arr_limit)
+        senders = senders_result if isinstance(senders_result, list) else [s async for s in senders_result]
 
-
-        _senders_array = await _process_filters(mode, r_q=r_q, query=_sm, frm=frm)
-        _senders_array = _senders_array.pluck("mail_from").distinct()
-        _senders_array = await _senders_array.run(conn, array_limit=settings.rethink_arr_limit)
-
-        senders_array = []
-        sender = {}
-
-        # don't forget to flush previous query!
         _sm = r.table('sent_mail')
-        
         if settings.exclude_from_top_senders != '':
-            exclude_list = exclude_list + settings.exclude_from_top_senders.split(",")
-
-        # for exim compatibility
+            exclude_list = exclude_list + settings.exclude_from_top_senders.split(',')
         if '' in exclude_list:
             exclude_list.append('<>')
 
-        for s in _senders_array:
-            # hack to force between find one contain
-            _senders_count = _sm.between(s['mail_from'], s['mail_from']+" ", index = 'mail_from')
-            _senders_count = await _process_filters(1, r_q=r_q, query=_senders_count, frm=frm)
-            _senders_count = await  _senders_count.count().run(conn, array_limit=settings.rethink_arr_limit)
-
-            # exclude from array based on settings excludes
+        senders_array = []
+        for s in senders:
+            senders_count = _sm.between(s['mail_from'], s['mail_from'] + ' ', index='mail_from')
+            senders_count = _apply_text_filters(senders_count, frm, r_q)
+            senders_count = await _process_filters(1, r_q=r_q, query=senders_count, frm=frm)
+            senders_count = await senders_count.count().run(conn, array_limit=settings.rethink_arr_limit)
             if s['mail_from'] not in exclude_list:
-                sender['mail_from'] = s['mail_from']
-                sender['count'] = _senders_count
-                senders_array.append(dict(sender))
+                senders_array.append({'mail_from': s['mail_from'], 'count': senders_count})
 
-        # sort array reverse and limit by 10    
         senders_array = sorted(senders_array, key=lambda d: d['count'], reverse=True)[:10]
-
-        # old overall rank with index
-        #_senders_array = await _process_filters(r_q=r_q, query=_sm, frm=frm)
-        #_senders_array = await _sm.distinct(index = 'mail_from').map(lambda m: {'mail_from': m, 'count': _sm.get_all(m, index = 'mail_from').count()}).order_by(r_q.desc('count')).limit(10).run(conn, array_limit=settings.rethink_arr_limit)
-
-        # temp time measurements
-        end_time = time.time()
-        elapsed_time = end_time - start_time
-        print("\nTop_senders query is completed in {:.2f} seconds".format(elapsed_time))
+        log.debug('Top senders query took %.2fs', time.time() - start_time)
         return jsonify(senders_array)
-
-    '''if 'top_recipients' in frm:
-        del frm['top_recipients']
-        # with index
-        _recipients_array = await _sm.distinct(index = 'mail_to').map(lambda m: {'mail_to': m, 'count': _sm.get_all(m, index = 'mail_to').count()}).order_by(r_q.desc('count')).limit(10).run(conn, array_limit=settings.rethink_arr_limit)
-        end_time = time.time()
-        elapsed_time = end_time - start_time
-        print("\nTop_recipients query is completed in {:.2f} seconds".format(elapsed_time))
-        return jsonify(_recipients_array)'''
 
     if 'top_recipients' in frm:
         del frm['top_recipients']
-        '''if 'log_lines' in frm:
-            del frm['log_lines']'''
-
-        if 'equal' in frm:
-            equal = str(frm['equal'])     
-
-        if 'log_lines' in frm:
-            mode = 1
-            search_string = str(frm.pop('log_lines'))#.lower()
-
-            if equal == 'true':
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-            else:
-                found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-            
-            ids = []
-            async for f in found_strings:
-                ids.append(f['queue_id'])
-            #_sm = _sm.filter(lambda doc: r_q.expr(ids).contains(doc['queue_id']))
-            # new much more effective query method
-            _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
-        else:
-            mode = 0
-
-
+        mode = 1
         exclude_list = []
-
         if 'filtered_top_recipients_excluded' in frm:
-            exclude_list = json.loads(frm['filtered_top_recipients_excluded'])
-            del frm['filtered_top_recipients_excluded'] 
+            try:
+                exclude_list = json.loads(frm['filtered_top_recipients_excluded'])
+            except (ValueError, TypeError):
+                exclude_list = []
+            del frm['filtered_top_recipients_excluded']
+        if not isinstance(exclude_list, list):
+            exclude_list = []
 
-        _recipients_dict = await _process_filters(mode, r_q=r_q, query=_sm, frm=frm)
-        _recipients_dict = _recipients_dict.pluck("mail_to")#.distinct()
-        _recipients_dict = await _recipients_dict.run(conn, array_limit=settings.rethink_arr_limit)
+        recipients_query = await _process_filters(mode, r_q=r_q, query=_sm, frm=frm)
+        recipients_result = await recipients_query.pluck('mail_to').run(conn, array_limit=settings.rethink_arr_limit)
+        recipients = recipients_result if isinstance(recipients_result, list) else [r async for r in recipients_result]
 
-        recipients_array = []
-        recipient = {}
         recipients_array_reformed = []
         to_add_from_multiples = []
-        temp_arr = []
 
-        # don't forget to flush previous query!
         _sm = r.table('sent_mail')
-
         if settings.exclude_from_top_recipients != '':
-            exclude_list = exclude_list + settings.exclude_from_top_recipients.split(",")
-
-        # for exim compatibility
+            exclude_list = exclude_list + settings.exclude_from_top_recipients.split(',')
         if '' in exclude_list:
             exclude_list.append('<>')
 
         def proc_recipients_dict(s):
-            # check if multiple recipients
+            if not s.get('mail_to'):
+                return
             try:
                 s['mail_to'] = json.loads(s['mail_to'])
-
-            except ValueError as e:
-                # convert string to list
+            except (ValueError, TypeError):
                 s['mail_to'] = s['mail_to'].lstrip('[').rstrip(']').split(',')
-     
-            # old check
-            #if type(s['mail_to']) is list:
 
             for m in s['mail_to']:
-
-                if type(m) is dict:
-                    #print(m['mail_to'])
-                    #print(m['mail_to_alias'])
-                    j = m['mail_to']
-                    k = m['mail_to_alias']
-                    if j not in recipients_array_reformed:
-                        recipients_array_reformed.append(j)
-                    #if len(s['mail_to']) > 1:
-                    to_add_from_multiples.append(j)
-
-                    if k not in recipients_array_reformed:
-                        recipients_array_reformed.append(k)
-                    #if len(s['mail_to']) > 1:
-                    to_add_from_multiples.append(k)
+                if isinstance(m, dict):
+                    for value in (m.get('mail_to'), m.get('mail_to_alias')):
+                        if not value:
+                            continue
+                        if value not in recipients_array_reformed:
+                            recipients_array_reformed.append(value)
+                        to_add_from_multiples.append(value)
                 else:
-                    m = m.lstrip(' ').strip("\"")
+                    m = m.lstrip(' ').strip('"')
                     if m not in recipients_array_reformed:
                         recipients_array_reformed.append(m)
                     if len(s['mail_to']) > 1:
                         to_add_from_multiples.append(m)
 
-        if mode == 1:
-            for s in _recipients_dict:
-                proc_recipients_dict(s)
-        else:
-            async for s in _recipients_dict:
-                proc_recipients_dict(s)
-        
-        # create dict with recipients from messages with multiple recipients and counted number of deliveries with every recipient
-        to_add_from_multiples_dict = {i:to_add_from_multiples.count(i) for i in to_add_from_multiples}
-        #print(recipients_array_reformed)
-        #print(to_add_from_multiples)
-        #print(to_add_from_multiples_dict)
-        
+        for s in recipients:
+            proc_recipients_dict(s)
 
+        to_add_from_multiples_dict = {i: to_add_from_multiples.count(i) for i in to_add_from_multiples}
+
+        recipients_array = []
         for s in recipients_array_reformed:
-            # hack to force between find one contain
-            _recipients_count = _sm.between(s, s+" ", index = 'mail_to')
-            _recipients_count = await _process_filters(1, r_q=r_q, query=_recipients_count, frm=frm)
-            _recipients_count = await  _recipients_count.count().run(conn, array_limit=settings.rethink_arr_limit)
-            # exclude from array based on settings excludes
+            recipients_count = _sm.between(s, s + ' ', index='mail_to')
+            recipients_count = _apply_text_filters(recipients_count, frm, r_q)
+            recipients_count = await _process_filters(1, r_q=r_q, query=recipients_count, frm=frm)
+            recipients_count = await recipients_count.count().run(conn, array_limit=settings.rethink_arr_limit)
             if s not in exclude_list:
-                # increment count for every recipient from to_add_from_multiples_dict
-                for i, v in to_add_from_multiples_dict.items():
-                    if s == i:
-                        _recipients_count += v
-                recipient['mail_to'] = s
-                recipient['count'] = _recipients_count
-                recipients_array.append(dict(recipient))
+                recipients_count += to_add_from_multiples_dict.get(s, 0)
+                recipients_array.append({'mail_to': s, 'count': recipients_count})
 
-
-        # sort array reverse and limit by 10    
         recipients_array = sorted(recipients_array, key=lambda d: d['count'], reverse=True)[:10]
-
-        # old overall rank with index
-        #_senders_array = await _process_filters(r_q=r_q, query=_sm, frm=frm)
-        #_senders_array = await _sm.distinct(index = 'mail_from').map(lambda m: {'mail_from': m, 'count': _sm.get_all(m, index = 'mail_from').count()}).order_by(r_q.desc('count')).limit(10).run(conn, array_limit=settings.rethink_arr_limit)
-
-        # temp time measurements
-        end_time = time.time()
-        elapsed_time = end_time - start_time
-        print("\nTop_recipients query is completed in {:.2f} seconds".format(elapsed_time))
+        log.debug('Top recipients query took %.2fs', time.time() - start_time)
         return jsonify(recipients_array)
 
 
@@ -593,6 +740,10 @@ async def api_emails():
 
         /api/emails?status.code=bounced
 
+        Get emails with one of several statuses:
+
+        /api/emails?status_codes=sent,deferred
+
 
         Get emails older than or equal to ``2019-09-17 00:00:00`` but newer than 2019-09-10 00:00:00
 
@@ -606,17 +757,9 @@ async def api_emails():
 
     :return:
     """
-    if 'admin' not in session:
-        session['NOTIE_MESSAGE'] = "unauth"
-        return redirect(f'{PREFIX}/')
-
-    if not settings.ldap_connect:
-        auth_status = await check_user_pass(session['login'],None, 2)
-    else:
-        auth_status = await ldap_auth(session['login'], None, 2)
-    if auth_status == 0 or auth_status == 3 or auth_status == 2:
-        #print("Current user wasnt found. Force log out!")
-        return redirect(f'{PREFIX}/logout')
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
 
     r, conn, r_q = await get_rethink()
     r_q: rethinkdb.query
@@ -624,220 +767,240 @@ async def api_emails():
     frm = dict(request.args)
     order_by = str(frm.pop('order', 'last_attempt')).lower()
     order_dir = str(frm.pop('order_dir', 'desc')).lower()
-
-    if 'equal' in frm:
-        equal = str(frm['equal'])
-
     _sm = r.table('sent_mail')
-    
-    # check mail_to in log lines
-    '''if 'mail_to' in frm:
-        search_string = str(frm.pop('mail_to'))#.lower()
-        recipient_match = ''
-        if settings.mta == 'exim':
-            recipient_match = "\*\* |-> |=> |== |>> "
-        if settings.mta == 'sendmail' or settings.mta == 'postfix':
-            recipient_match = "^to="
+    _sm = _apply_text_filters(_sm, frm, r_q)
 
-        if equal == 'true':
-            found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).filter(lambda m: m['message'].match(recipient_match)).run(conn, array_limit=settings.rethink_arr_limit)
-        else:
-            found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).filter(lambda m: m['message'].match(recipient_match)).run(conn, array_limit=settings.rethink_arr_limit)
-        ids = []
-        async for f in found_strings:
-            ids.append(f['queue_id'])
-        #_sm = _sm.filter(lambda doc: r_q.expr(ids).contains(doc['queue_id']))
-        # new much more effective query method
-        _sm = _sm.get_all(r_q.args(ids), index='id').distinct()'''
-
-    # check log lines
-    if 'log_lines' in frm:
-        
-        search_string = str(frm.pop('log_lines'))#.lower()
-
-        if equal == 'true':
-            found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: m['message'].match(search_string)).run(conn, array_limit=settings.rethink_arr_limit)
-        else:
-            found_strings = await _sm.concat_map(lambda m: m['lines']).filter(lambda m: ~(m['message'].match(search_string))).run(conn, array_limit=settings.rethink_arr_limit)
-        ids = []
-        async for f in found_strings:
-            ids.append(f['queue_id'])
-        #_sm = _sm.filter(lambda doc: r_q.expr(ids).contains(doc['queue_id']))
-        # new much more effective query method
-        _sm = _sm.get_all(r_q.args(ids), index='id').distinct()
-    
-
-    # Handle appending .filter() to `_sm` for each filter key in `frm`
     _sm = await _process_filters(1, r_q=r_q, query=_sm, frm=frm)
     try:
         _sm, res = await _paginate_query(_sm, frm, rt_conn=conn, rt_query=r_q, order_by=order_by, order_dir=order_dir)
-        #print(settings.max_limit)
-        #print(_sm)
         _sm = await _sm.limit(settings.max_limit).run(conn, array_limit=settings.rethink_arr_limit)
 
-        #print(list(_sm))
-
-        sm = []
-        if type(_sm) is list:
-            sm = list(_sm)
+        if isinstance(_sm, list):
+            sm = [dict(s) for s in _sm]
         else:
-            async for s in _sm:
-                sm.append(dict(s))
+            sm = [dict(s) async for s in _sm]
 
         res.result = sm
 
         return jsonify(res.to_json_dict())
 
     except Exception as e:
-
-        #This is acceptable at the moment since that's the normal behavior for every management script
         if 'Array over size limit' in str(e):
-            print("Check RETHINK_ARR_LIMIT as api reply is overlimit this value!")
+            log.error('RETHINK_ARR_LIMIT is too low for this API response')
             __STORE.clear()
             session['NOTIE_MESSAGE'] = "api_error_overlimit"
         else:
-            print("Cannot connect to rethinkdb, trying to reconnect!")
+            log.exception('Cannot connect to RethinkDB, trying to reconnect')
             __STORE.clear()
             r, conn, r_q = await get_rethink()
             session['NOTIE_MESSAGE'] = "api_error"
 
         return redirect(f'{PREFIX}/')
-        #conn.reconnect(noreply_wait=True)
-        #sys.exit(1)
+
+
+def _form_int(frm: Mapping, key: str, default=None):
+    value = frm.get(key)
+    if value is None or value == '':
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 async def _paginate_query(query: QueryOrTable, frm: Mapping, rt_conn: DefaultConnection, rt_query: rethinkdb.query,
                           order_by=None, order_dir='desc') -> Tuple[QueryOrTable, PageResult]:
-    _lo = filter_form(frm, 'limit', 'offset', 'page', cast=int)
-    limit, offset, page = _lo.get('limit', settings.default_limit), _lo.get('offset', 0), _lo.get('page')
+    limit = _form_int(frm, 'limit', settings.default_limit)
+    offset = _form_int(frm, 'offset', 0)
+    page = _form_int(frm, 'page')
 
-    if not empty(page, True, True):
+    if page:
         offset = limit * (page - 1)
-    offset = 0 if offset < 0 else offset
-    res = PageResult(error=False, count=0, remaining=0, page=1 if not page else page, total_pages=1)
-    # Get the total number of rows which match the requested filters
+    offset = max(offset, 0)
+
     count = await query.count().run(rt_conn, array_limit=settings.rethink_arr_limit)
-    #print ("Total number of rows found: ",count)
 
-    # rt_query: RqlTopLevelQuery
-    r_order = order_by if order_dir == 'asc' else rt_query.desc(order_by)
-    limit = settings.default_limit if limit <= 0 else (settings.max_limit if limit > settings.max_limit else limit)
-
-    offset = (count - limit if (count - limit) > 0 else 0) if offset >= count else offset
-    page = int(offset / limit) + 1
-    # fix of pagination wrong total_pages calc
-    if (count % limit) == 0:
-        total_pages = int(count / limit)
+    if order_by in ('client', 'relay'):
+        sort_key = lambda m: (
+            m[order_by].default({})['host'].default('') + ' ' +
+            m[order_by].default({})['ip'].default('')
+        )
     else:
-        total_pages = int(count / limit) + 1
-    total_pages = 1 if total_pages < 1 else total_pages
-    page = 1 if page < 1 else page
-    res.count, res.remaining, res.page, res.total_pages = count, count - offset, page, total_pages
+        sort_key = order_by
+    r_order = sort_key if order_dir == 'asc' else rt_query.desc(sort_key)
+    limit = settings.default_limit if limit <= 0 else min(limit, settings.max_limit)
+    if offset >= count:
+        offset = max(count - limit, 0)
+
+    current_page = offset // limit + 1
+    total_pages = max((count + limit - 1) // limit, 1)
+    res = PageResult(error=False, count=count, remaining=count - offset, page=current_page, total_pages=total_pages)
 
     query = query.order_by(r_order).skip(offset).limit(limit)
     return query, res
 
 async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_keys: List[str] = None) -> QueryOrTable:
-    if empty(frm, itr=True):
+    if not frm:
         return query
-    
-    skip_keys = ['limit', 'offset', 'page'] if not skip_keys else skip_keys
+
+    skip_keys = ['limit', 'offset', 'page', '_', 'search', 'search_by', 'text_filters', 'text_filter_mode', 'status_codes'] if not skip_keys else skip_keys
+    timestamp_key = 'timestamp'
     fval_gt = ''
     fval_lt = ''
-    #print(frm.items())
+
     if mode == 0:
         for fkey, fval in frm.items():
             if fkey in skip_keys:
                 continue
-            # check timestamps and prepend them to query
             if '__gt' in fkey:
-                fkey_ts = fkey.replace('__gt', '')
-                fval_gt = moment.date(fval,settings.datetime_format).date
-                fval_gt = fval_gt.replace(tzinfo=timezone.utc)
+                timestamp_key = fkey.replace('__gt', '')
+                fval_gt = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
                 if fval_lt == '':
                     fval_lt = r_q.maxval
-                continue
-
-            if '__lt' in fkey:
-                fkey_ts = fkey.replace('__lt', '')
-                fval_lt = moment.date(fval,settings.datetime_format).date
-                fval_lt = fval_lt.replace(tzinfo=timezone.utc)
+            elif '__lt' in fkey:
+                timestamp_key = fkey.replace('__lt', '')
+                fval_lt = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
                 if fval_gt == '':
                     fval_gt = r_q.minval
-                continue
 
         if fval_gt and fval_lt:
-            query = query.between(fval_gt, fval_lt, right_bound='closed', index=fkey_ts)
+            query = query.between(fval_gt, fval_lt, right_bound='closed', index=timestamp_key)
     elif mode == 1:
         for fkey, fval in frm.items():
             if fkey in skip_keys:
                 continue
             if '__lt' in fkey:
                 fkey = fkey.replace('__lt', '')
-                fval = moment.date(fval,settings.datetime_format).date
-                fval = fval.replace(tzinfo=timezone.utc)
+                fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
                 query = query.filter(lambda m: m[fkey] <= fval)
-            if '__gt' in fkey:
+            elif '__gt' in fkey:
                 fkey = fkey.replace('__gt', '')
-                fval = moment.date(fval,settings.datetime_format).date
-                fval = fval.replace(tzinfo=timezone.utc)
+                fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
                 query = query.filter(lambda m: m[fkey] >= fval)
-    
-    equal = 'true'
 
-    # check for other filters and append them to query
+    status_codes = frm.get('status_codes')
+    if status_codes:
+        status_codes = [
+            code.strip() for code in str(status_codes).split(',')
+            if code.strip() and code.strip() != 'NOFILTER'
+        ]
+        if status_codes:
+            query = query.filter(
+                lambda m: r_q.expr(status_codes).contains(m['status'].default({})['code'].default(''))
+            )
+
+    equal = 'true'
     for fkey, fval in frm.items():
         if fkey in skip_keys:
             continue
-
         if fkey == 'equal':
             if fval == 'false':
                 equal = fval
-                continue
-            else:
-                continue
-
+            continue
         if '__gt' not in fkey and '__lt' not in fkey:
             query = await _filter_form_key(equal=equal, fkey=fkey, fval=fval, query=query)
-        
-    #print("query: ",query)
+
     return query
 
-async def _filter_form_key(equal: bool, fkey: str, fval: str, query: QueryOrTable) -> QueryOrTable:
+async def _filter_form_key(equal: str, fkey: str, fval: str, query: QueryOrTable) -> QueryOrTable:
     if '.' in fkey:
         k1, k2 = fkey.split('.')
         return query.filter(lambda m: m[k1][k2] == fval)
-    '''if '__lt' in fkey:
-        fkey = fkey.replace('__lt', '')
-        fval = moment.date(fval,settings.datetime_format).date
-        fval = fval.replace(tzinfo=timezone.utc)
-        return query.filter(lambda m: m[fkey] <= fval)
-    if '__gt' in fkey:
-        fkey = fkey.replace('__gt', '')
-        fval = moment.date(fval,settings.datetime_format).date
-        fval = fval.replace(tzinfo=timezone.utc)
-        return query.filter(lambda m: m[fkey] >= fval)'''
-    
-    # full wildcard to key value (i.e. *find string*)
-    rval = fval.replace('*', '')  # fval but without asterisks
+
+    # Asterisks act as wildcards and are stripped before matching
+    rval = fval.replace('*', '')
+
+    if fkey in ('client', 'relay'):
+        if equal == 'false':
+            query = query.filter(lambda m: (
+                ~m[fkey].default({})['host'].default('').match(rval) &
+                ~m[fkey].default({})['ip'].default('').match(rval)
+            ))
+        else:
+            query = query.filter(lambda m: (
+                m[fkey].default({})['host'].default('').match(rval) |
+                m[fkey].default({})['ip'].default('').match(rval)
+            ))
+        return query
 
     if equal == 'false':
-        # try to find something in mail_to_alias too
-        if 'mail_to' in fkey:
+        if fkey.startswith('mail_to'):
             query = query.filter(lambda m: (~m[fkey].coerce_to("string").match(rval) & ~m['mail_to_alias'].coerce_to("string").match(rval)))
         else:
             query = query.filter(lambda m: (~m[fkey].coerce_to("string").match(rval)))
     else:
-        # try to find something in mail_to_alias too
-        if 'mail_to' in fkey:
+        if fkey.startswith('mail_to'):
             query = query.filter(lambda m: m[fkey].coerce_to("string").match(rval) | m['mail_to_alias'].coerce_to("string").match(rval))
         else:
             query = query.filter(lambda m: m[fkey].coerce_to("string").match(rval))
 
-
     return query
 
-    #return query.filter(lambda m: m[fkey] == fval)
+
+TEXT_FILTER_FIELDS = ('id', 'mail_from', 'mail_to', 'subject', 'client', 'relay', 'log_lines')
+
+
+def _text_filter_expr(r_q, field: str, value: str, equal: str, literal: bool = False):
+    rval = value.replace('*', '')
+    if literal:
+        rval = re.escape(rval)
+    row = r_q.row
+    if field == 'log_lines':
+        expr = row['lines'].filter(lambda line: line['message'].match(rval)).count() > 0
+    elif field in ('client', 'relay'):
+        expr = (
+            row[field].default({})['host'].default('').match(rval) |
+            row[field].default({})['ip'].default('').match(rval)
+        )
+    elif field == 'mail_to':
+        expr = (
+            row['mail_to'].default('').coerce_to('string').match(rval) |
+            row['mail_to_alias'].default({}).coerce_to('string').match(rval)
+        )
+    else:
+        expr = row[field].default('').coerce_to('string').match(rval)
+    return ~expr if equal == 'false' else expr
+
+
+def _apply_text_filters(query: QueryOrTable, frm: Mapping, r_q) -> QueryOrTable:
+    search_equal = str(frm.get('equal', 'true')).lower()
+    default_mode = str(frm.get('text_filter_mode', 'and')).lower()
+    combined = None
+
+    search = frm.get('search')
+    search_by = frm.get('search_by')
+    if search not in (None, '') and search_by in TEXT_FILTER_FIELDS and str(search).replace('*', ''):
+        combined = _text_filter_expr(r_q, search_by, str(search), search_equal, False)
+
+    raw_filters = frm.get('text_filters')
+    if raw_filters:
+        try:
+            parsed = json.loads(raw_filters)
+            if isinstance(parsed, list):
+                for rule in parsed[:50]:
+                    if not isinstance(rule, dict):
+                        continue
+                    field = rule.get('field')
+                    value = rule.get('value')
+                    if field not in TEXT_FILTER_FIELDS or value in (None, '') or not str(value).replace('*', ''):
+                        continue
+                    rule_equal_value = rule.get('equal', True)
+                    equal = 'false' if rule_equal_value is False or str(rule_equal_value).lower() == 'false' else 'true'
+                    expr = _text_filter_expr(r_q, field, str(value), equal, True)
+                    connector = 'or' if str(rule.get('mode', default_mode)).lower() == 'or' else 'and'
+                    if combined is None:
+                        combined = expr
+                    elif connector == 'or':
+                        combined = combined | expr
+                    else:
+                        combined = combined & expr
+        except (ValueError, TypeError):
+            log.warning('Invalid text_filters parameter')
+
+    if combined is None:
+        return query
+    return query.filter(combined)
+
 
 async def _process_notie():
     NOTIE_MESSAGE = ""
@@ -847,157 +1010,138 @@ async def _process_notie():
             del session['NOTIE_MESSAGE']
     return NOTIE_MESSAGE
 
-# check ldap user and password
-async def ldap_auth(u,p,mode):
-    l = ldap.initialize(settings.ldap_connect)
-    #l.protocol_version = ldap.VERSION3
-    l.protocol_version = settings.ldap_version
 
+def _is_password_hash(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    return value.split(':', 1)[0] in ('pbkdf2', 'scrypt')
+
+
+def _verify_password(stored, provided) -> bool:
+    if not isinstance(stored, str) or not isinstance(provided, str):
+        return False
+    if _is_password_hash(stored):
+        return check_password_hash(stored, provided)
+    # Support legacy plain-text passwords so they can be upgraded on login
+    return hmac.compare_digest(stored, provided)
+
+
+async def _require_auth():
+    """Return a redirect response when the session is not authenticated, otherwise None."""
+    if 'admin' not in session:
+        session['NOTIE_MESSAGE'] = "unauth"
+        return redirect(f'{PREFIX}/')
+
+    if not settings.ldap_connect:
+        auth_status = await check_user_pass(session.get('login'), None, 2)
+    else:
+        auth_status = await ldap_auth(session.get('login'), None, 2)
+    if auth_status != 1:
+        return redirect(f'{PREFIX}/logout')
+    return None
+
+
+async def ldap_auth(u, p, mode):
     try:
-        l.simple_bind_s(settings.ldap_bind_dn, settings.ldap_bind_dn_pwd)
-        base = settings.ldap_searchbase
-        attributes = [settings.ldap_username_attr]
-        criteria = settings.ldap_searchfilter %(settings.ldap_username_attr,u)
-        result = l.search_s(base, ldap.SCOPE_SUBTREE, criteria, attributes)
-        l.unbind_s()
-        _result = []
-        if type(result) is list:
-            _result = list(result)
-        else:
-            async for s in result:
-                _result.append(dict(s))
-
-
+        conn = ldap.initialize(settings.ldap_connect)
+        conn.protocol_version = settings.ldap_version
+        conn.simple_bind_s(settings.ldap_bind_dn, settings.ldap_bind_dn_pwd)
+        criteria = settings.ldap_searchfilter % (settings.ldap_username_attr, escape_filter_chars(u or ''))
+        result = conn.search_s(settings.ldap_searchbase, ldap.SCOPE_SUBTREE, criteria, [settings.ldap_username_attr])
+        conn.unbind_s()
     except ldap.INVALID_CREDENTIALS:
-      print("Your LDAP BIND_DN creds are incorrect!")
-      return 2
-      #sys.exit(0)
-
-    except ldap.LDAPError as e:
-        if hasattr(e, 'message'):
-        #if type(e.message) == dict and e.message.has_key('desc'):
-            if type(e.message) == dict:
-                print(e.message['desc'])
-        else:
-            print(e)
+        log.error('Your LDAP BIND_DN credentials are incorrect')
+        return 2
+    except ldap.LDAPError:
+        log.exception('LDAP error during bind/search')
         return 4
 
-        #sys.exit(0)
-
-    if _result:
-        if mode == 1 and u is not None and p is not None:
-            l = ldap.initialize(settings.ldap_connect)
-            l.protocol_version = ldap.VERSION3
-            try:
-                l.simple_bind_s(u+'@'+settings.ldap_username_domain_part, p)
-                return 1
-            except ldap.INVALID_CREDENTIALS:
-                    print("Your password is incorrect.")
-                    return 0
-            except ldap.LDAPError as e:
-                #if type(e.message) == dict and e.message.has_key('desc'):
-                if hasattr(e, 'message'):
-                    if type(e.message) == dict:
-                        print(e.message['desc'])
-                else:
-                    print(e)
-                return 4
-        elif mode == 2:
-            return 1
-
-    else:
-        print("User not found in LDAP! Check filters and other LDAP quering settings!")
+    if not result:
+        log.info('User not found in LDAP, check search filter and base settings')
         return 3
 
-# check user and password
-async def check_user_pass(u,p,mode):
-    #print("Checking user "+u+" with password "+p)
-    
-
-    r, conn, r_q = await get_rethink()
-    r_q: rethinkdb.query
-
-    _sm = r.table('auth')
-    #print(conn);
-
-
-    # authentication
-    try:
-        if mode == 1 and u is not None and p is not None:
-            _sm = await _sm.filter({"id": u,"password": p}).run(conn, array_limit=settings.rethink_arr_limit)
-        # check for any user existence
-        elif mode == 0:
-            _sm = await _sm.run(conn, array_limit=settings.rethink_arr_limit)
-        # check for logged in user
-        elif mode == 2:
-            _sm = await _sm.filter({"id": u}).run(conn, array_limit=settings.rethink_arr_limit)
-
-        sm = []
-        if type(_sm) is list:
-            sm = list(_sm)
-        else:
-            async for s in _sm:
-                sm.append(dict(s))
-        #print(sm)
-
-        if sm:
-            #print("Found user and password.")
-            return 1
-
-        #print("User and/or password is not found.")
+    if mode == 2:
+        return 1
+    if mode != 1 or u is None or p is None:
         return 0
 
-    except:
-        #This is acceptable at the moment since that's the normal behavior for every management script
-        print("Cannot connect to rethinkdb, trying to reconnect!")
-        __STORE.clear()
-        r, conn, r_q = await get_rethink()
-        session['NOTIE_MESSAGE'] = "api_error"
-        return redirect(f'{PREFIX}/')
-        #conn.reconnect(noreply_wait=True)
-        #sys.exit(1) 
+    try:
+        user_conn = ldap.initialize(settings.ldap_connect)
+        user_conn.protocol_version = settings.ldap_version
+        user_conn.simple_bind_s(f'{u}@{settings.ldap_username_domain_part}', p)
+        user_conn.unbind_s()
+        return 1
+    except ldap.INVALID_CREDENTIALS:
+        return 0
+    except ldap.LDAPError:
+        log.exception('LDAP error during user bind')
+        return 4
 
-# create/edit new user
-async def edit_user(u,p,mode):
 
+async def check_user_pass(u, p, mode):
     r, conn, r_q = await get_rethink()
     r_q: rethinkdb.query
+    auth_table = r.table('auth')
 
-    _sm = r.table('auth')
+    try:
+        if mode == 1:
+            if u is None or p is None:
+                return 0
+            user = await auth_table.get(u).run(conn, array_limit=settings.rethink_arr_limit)
+            if not user:
+                return 0
+            stored = user.get('password', '')
+            if not _verify_password(stored, p):
+                return 0
+            if not _is_password_hash(stored):
+                hashed = generate_password_hash(p)
+                await auth_table.get(u).update({'password': hashed}).run(conn, array_limit=settings.rethink_arr_limit)
+            return 1
+        if mode == 0:
+            count = await auth_table.count().run(conn, array_limit=settings.rethink_arr_limit)
+            return 1 if count else 0
+        if mode == 2:
+            if u is None:
+                return 0
+            count = await auth_table.filter({'id': u}).count().run(conn, array_limit=settings.rethink_arr_limit)
+            return 1 if count else 0
+        return 0
+    except Exception:
+        log.exception('Cannot connect to RethinkDB, trying to reconnect')
+        __STORE.clear()
+        session['NOTIE_MESSAGE'] = "api_error"
+        if mode == 0:
+            # Distinguish a DB failure from "no users exist"; callers must not
+            # treat an error as permission to register the first account.
+            raise
+        return 0
+
+
+async def edit_user(u, p, mode):
+    r, conn, r_q = await get_rethink()
+    r_q: rethinkdb.query
+    auth_table = r.table('auth')
+
     if mode == 0:
-        print("Creating/editing user "+u+" with password "+p)
-        _sm = await _sm.insert({"id": u,"password": p}, conflict="replace").run(conn, array_limit=settings.rethink_arr_limit)
-    else:
-        print("Deleting user "+u+" with password "+p)
-        _sm = await _sm.filter({"id": u}).delete().run(conn, array_limit=settings.rethink_arr_limit)
-    
+        log.info('Creating/updating user %s', u)
+        hashed = generate_password_hash(p)
+        return await auth_table.insert({'id': u, 'password': hashed}, conflict='replace').run(conn, array_limit=settings.rethink_arr_limit)
 
-    '''sm = []
-    if type(_sm) is list:
-        sm = list(_sm)
-    else:
-        async for s in _sm:
-            sm.append(dict(s))'''
-    #print(sm)
-
-    '''result['deleted'] = _sm['deleted']
-
-    if result['deleted'] != 0:
-        result['status'] = 'true'
-    else:
-        result['status'] = 'false'''
-
-    return _sm
+    log.info('Deleting user %s', u)
+    return await auth_table.filter({'id': u}).delete().run(conn, array_limit=settings.rethink_arr_limit)
 
 
 @app.errorhandler(404)
 async def handle_404(exc=None):
-    return await api.handle_error('NOT_FOUND', VERSION=VERSION, exc=exc)
+    if request.endpoint == 'static':
+        log.debug('Static file not found: %s', request.path)
+        return '', 404
+    log.debug('Page or API endpoint not found: %s', request.path)
+    return await api.handle_error('NOT_FOUND', VERSION=VERSION)
 
 
 @app.errorhandler(APIException)
 async def api_exception_handler(exc: APIException, *args, **kwargs):
-    #print(exc.template)
     return await api.handle_error(err_code=exc.error_code, VERSION=VERSION, err_msg=exc.message, code=exc.status, exc=exc, template=exc.template)
 
 

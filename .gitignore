@@ -1,6 +1,11 @@
 .env
+user_prompts.md
+/brand/
+mlp/static/images/brand/
 *.log
 venv/
+__pycache__/
+*.py[cod]
 *.txt
 Dockerfile
 *.bak

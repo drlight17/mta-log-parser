@@ -14,6 +14,16 @@ var mail_domain = document.currentScript.getAttribute('mail_domain');
 
 // get gui_max_log_period from .env
 var gui_max_log_period = document.currentScript.getAttribute('gui_max_log_period');
+var forced_hidden_columns = [];
+try {
+    forced_hidden_columns = JSON.parse(document.currentScript.getAttribute('exclude_gui_columns') || '[]');
+} catch (e) {
+    forced_hidden_columns = [];
+}
+if (!Array.isArray(forced_hidden_columns)) {
+    forced_hidden_columns = [];
+}
+forced_hidden_columns = forced_hidden_columns.filter((column) => column !== 'status' && column !== 'timestamp');
 
 // get current mlp version
 var parser_version = document.currentScript.getAttribute('parser_version');
@@ -36,6 +46,11 @@ var notie_message = document.currentScript.getAttribute('notie_message');
 // get args if any
 var sent_args = document.currentScript.getAttribute('args');
 
+// Shared scratch variables used by notification helpers
+var text = '';
+var text_tls = '', text_no_tls = '', mail_obj;
+var touchstartX = 0, touchstartY = 0, touchendX = 0, touchendY = 0;
+
 const app = Vue.createApp({
     // to work with both quart and vue variables on the template pages
     delimiters: ['[[', ']]'],
@@ -46,15 +61,23 @@ const app = Vue.createApp({
             locales: lang_files,
             loading: true,
             gui_max_log_period: gui_max_log_period,
-            ton_wallet: 'UQBz_YJrj5-PCpYIqr7wsdspdSgrzETS02N2t0KSo1njX0FJ',
+            donation_receive: '2202 2021 5875 7462',
+            donate_status_pending: false,
+            donate_status_checked: false,
+            donate_licensed: false,
             //hidden_settips: true,
             hidden_stats: true,
             error: null,
             emails: [],
+            hidden_columns: [],
+            forced_hidden_columns: forced_hidden_columns,
             search: "",
             search_error: false,
             search_by: "id",
+            text_filters: [],
+            text_filter_key_seq: 0,
             status_filter: "NOFILTER",
+            status_menu_open: false,
             date_filter__gt: "",
             date_filter__lt: "",
             page: 1,
@@ -66,24 +89,35 @@ const app = Vue.createApp({
             msg: [],
             index: 0,
             msg_length: 0,
+            modal_page_loading: false,
+            force_logout_started: false,
+            boot_hide_timer: null,
+            boot_display_timer: null,
             settings: [],
             login: login,
             accounts: [],
             acc: [],
             edit_type: '',
+            password: '',
+            password2: '',
+            show_password: false,
+            show_password2: false,
             path_page: 0,
             loaded_settings: false,
-            timer:'',
-            contdown_sec: 0,
-            contdown: '',
-            contdown_timer: 0,
             vertical_menu: false,
             filters_changed: false,
             isEqual: true,
             swiped: false,
             is_mobile: false,
             reduced_navi: false,
-            processing: false
+            processing: false,
+            parse_status_timer: null,
+            parse_status_running: false,
+            parse_status_initialized: false,
+            parse_manual_active: false,
+            parse_done_marker: '',
+            parse_countdown: '',
+            autorefresh_paused: window.localStorage['autorefresh_paused'] === 'true'
         }
     },
     computed: {
@@ -91,10 +125,20 @@ const app = Vue.createApp({
             let d = {};
 
             if (this.search !== "") {
-                d[this.search_by] = this.search;
+                d['search'] = this.search;
+                d['search_by'] = this.search_by;
+            }
+            var text_filters = (this.text_filters || []).filter((rule) => rule.enabled !== false && rule.field && rule.value !== "");
+            if (text_filters.length > 0) {
+                d['text_filters'] = JSON.stringify(text_filters.map((rule) => ({
+                    field: rule.field,
+                    value: rule.value,
+                    equal: rule.equal !== false,
+                    mode: rule.mode === 'or' ? 'or' : 'and'
+                })));
             }
             if (this.status_filter !== "NOFILTER") {
-                d['status.code'] = this.status_filter;
+                d['status_codes'] = this.status_filter;
             }
             if (this.date_filter__gt !== "") {
                 d['timestamp__gt'] = this.date_filter__gt;
@@ -107,7 +151,7 @@ const app = Vue.createApp({
         },
         isDisabled() {
             return (
-                 (this.search_by!== "id" || this.search.length > 0 || this.status_filter !== "NOFILTER" || this.date_filter__gt.length > 0 || this.date_filter__lt.length > 0) && !this.search_error
+                 (this.search_by!== "id" || this.search.length > 0 || (this.text_filters || []).some((rule) => rule.enabled !== false && rule.value && rule.value.trim().length > 0) || this.status_filter !== "NOFILTER" || this.date_filter__gt.length > 0 || this.date_filter__lt.length > 0) && !this.search_error
                 )
         },
         has_error() {
@@ -117,6 +161,14 @@ const app = Vue.createApp({
                 this.error !== null &&
                 this.error !== false
             ) 
+        },
+        hidden_columns_text() {
+            var locale = this.localeData.emails_list || {};
+            var fallback = this.fallbackLocaleData.emails_list || {};
+            var key = (this.forced_hidden_columns.length > 0 && this.hidden_columns.length === 0)
+                ? 'hidden_columns_env_indicator'
+                : 'hidden_columns_indicator';
+            return locale[key] !== undefined ? locale[key] : fallback[key];
         }/*,
         email() {
             return this.modelValue
@@ -215,6 +267,20 @@ const app = Vue.createApp({
             if (this.page_reset) return;
             this.debounce_emails(true);
         },
+        text_filters: {
+            handler(val) {
+                if (this.settings.filters) {
+                    this.saveFilters();
+                }
+                this.filters_changed = true;
+            },
+            deep: true
+        },
+        localeData(val) {
+            if (val && val.user_settings && this.settings && this.settings.default_period !== undefined) {
+                this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
+            }
+        },
         loaded_settings(newVal, oldVal) {
             if (oldVal === false && newVal === true) {
                 this.debounce_emails();
@@ -222,6 +288,84 @@ const app = Vue.createApp({
         }
     },
     methods: {
+        normalize_status_filter(value) {
+            var valid = ['sent', 'bounced', 'deferred', 'reject', 'multiple', 'unknown'];
+            var codes = Array.isArray(value) ? value : String(value || '').split(',');
+            codes = codes.map(function (code) { return String(code).trim(); })
+                .filter(function (code, index, all) {
+                    return valid.indexOf(code) >= 0 && all.indexOf(code) === index;
+                });
+            return codes.length ? codes.join(',') : 'NOFILTER';
+        },
+        status_codes() {
+            if (!this.status_filter || this.status_filter === 'NOFILTER') {
+                return [];
+            }
+            return String(this.status_filter).split(',').filter(function (code) { return code; });
+        },
+        is_status_selected(code) {
+            return this.status_codes().indexOf(code) >= 0;
+        },
+        toggle_status_filter(code) {
+            var codes = this.status_codes();
+            var index = codes.indexOf(code);
+            if (index >= 0) {
+                codes.splice(index, 1);
+            } else {
+                codes.push(code);
+            }
+            this.status_filter = codes.length ? codes.join(',') : 'NOFILTER';
+        },
+        mark_status_filter(code) {
+            code = String(code || '').trim();
+            if (!code) {
+                return;
+            }
+            var codes = this.status_codes();
+            if (codes.indexOf(code) < 0) {
+                codes.push(code);
+                this.status_filter = codes.join(',');
+            }
+            this.status_menu_open = false;
+        },
+        status_filter_label(code) {
+            var key = 'status_filter_' + code;
+            var label = this.localeData.filters && this.localeData.filters[key] !== undefined
+                ? this.localeData.filters[key]
+                : (this.fallbackLocaleData.filters || {})[key];
+            return label !== undefined ? label : code;
+        },
+        status_filter_text() {
+            var codes = this.status_codes();
+            if (!codes.length) {
+                return this.status_filter_label('NOFILTER');
+            }
+            var self = this;
+            return codes.map(function (code) { return self.status_filter_label(code); }).join(', ');
+        },
+        status_color_style(code) {
+            if (!this.settings.colored) {
+                return {};
+            }
+            var status_colors = this.settings.status_color || {};
+            var color = status_colors[code];
+            if (!color) {
+                return {};
+            }
+            var text_color = 'black';
+            if (this.settings.dark) {
+                color = code !== 'NOFILTER'
+                    ? this.shadeColor(color, -40)
+                    : (status_colors.NOFILTER_dark || color);
+                text_color = 'white';
+            }
+            return {'background-color': color, 'color': text_color};
+        },
+        status_filter_control_style() {
+            var codes = this.status_codes();
+            var code = codes.length > 1 ? 'multiple' : (codes[0] || 'NOFILTER');
+            return this.status_color_style(code);
+        },
         debounce_emails: _.debounce(function(refresh) {
            this.loadEmails(refresh);
         }, 400),
@@ -247,11 +391,117 @@ const app = Vue.createApp({
             } else {
                 this.reduced_navi = false;
             }
+
+            var thead = $('#emails-list thead');
+            if (thead.length) {
+                if (this.is_mobile && this.settings.sticky) {
+                    this.checkButtonArrow(thead);
+                } else {
+                    thead.find('.hide-sticky-header-button').remove();
+                    thead.css('top', 0);
+                    thead.removeData('header-collapsed');
+                }
+            }
         },
         check_button() {
             if (this.isDisabled) {
                 this.debounce_emails(true);
             }
+        },
+        apply_text_filters_now() {
+            this.$nextTick(() => {
+                this.filters_changed = true;
+                this.reset_page();
+                this.debounce_emails(true);
+            });
+        },
+        text_filter_enabled_changed() {
+            this.apply_text_filters_now();
+        },
+        text_filter_mode_changed() {
+            this.apply_text_filters_now();
+        },
+        new_text_filter_key() {
+            this.text_filter_key_seq = (this.text_filter_key_seq || 0) + 1;
+            return 'text-filter-' + this.text_filter_key_seq;
+        },
+        apply_metadata_filter(field, value, close_modal) {
+            value = (value === undefined || value === null) ? '' : String(value).trim();
+            if (value === '') {
+                return;
+            }
+            if (!this.search || !this.search_by || this.search_by === field) {
+                this.search_by = field;
+                this.search = value;
+            } else {
+                var filters = this.text_filters || [];
+                var index = filters.findIndex(function (rule) {
+                    return rule.field === field;
+                });
+                if (index >= 0) {
+                    filters[index].value = value;
+                    filters[index].enabled = true;
+                } else if (filters.length < 4) {
+                    filters.push({field: field, value: value, equal: true, mode: 'and', enabled: true, _key: this.new_text_filter_key()});
+                    this.$nextTick(() => {
+                        $('#filters-wrapper .text-filter-row').last().transition('fade down in');
+                    });
+                } else {
+                    this.search_by = field;
+                    this.search = value;
+                }
+            }
+            if (close_modal && $('#mail-modal').modal('is active')) {
+                $('#mail-modal').modal('hide');
+            }
+            this.reset_page();
+            this.debounce_emails(true);
+        },
+        add_text_filter() {
+            if (this.text_filters.length >= 4) {
+                return;
+            }
+            this.text_filters.push({field: 'mail_from', value: '', equal: true, mode: 'and', enabled: true, _key: this.new_text_filter_key()});
+            this.$nextTick(() => {
+                $('#filters-wrapper .text-filter-row').last().transition('fade down in');
+            });
+        },
+        remove_text_filter(index) {
+            var self = this;
+            var rule = this.text_filters[index];
+            var finish = function () {
+                var current = rule ? self.text_filters.findIndex(function (item) {
+                    return item._key === rule._key;
+                }) : index;
+                if (current >= 0) {
+                    self.text_filters.splice(current, 1);
+                }
+                self.filters_changed = true;
+                if (self.settings.filters) {
+                    self.saveFilters();
+                }
+                self.apply_text_filters_now();
+            };
+            var $row = rule ? $('#filters-wrapper .text-filter-row[data-text-filter-key="' + rule._key + '"]') : $();
+            if (!$row.length) {
+                finish();
+                return;
+            }
+            $row.transition('fade down out', 500, finish);
+        },
+        search_field_label(field) {
+            var locale = this.localeData.filters || {};
+            var fallback = this.fallbackLocaleData.filters || {};
+            var key = 'search_by_' + field;
+            return locale[key] !== undefined ? locale[key] : fallback[key];
+        },
+        clearFilter(field) {
+            if (field === 'date_filter__gt' && !this.settings.filters) {
+                return;
+            }
+            this[field] = '';
+            this.reset_page();
+            this.debounce_emails(true);
         },
         check_date_lt () {
             if (this.path_page == 2) {
@@ -268,14 +518,436 @@ const app = Vue.createApp({
             }
         },
         // table to excel export
-        ExportToExcel(type, fn, dl) {
-           var elt = document.getElementById('emails-list');
-           var wb = XLSX.utils.table_to_book(elt, { sheet: "sheet1" });
-           cur_date = new Date(Date.now());
-           cur_date = this.format_date(cur_date,datetime_format,true);
-           return dl ?
-             XLSX.write(wb, { bookType: type, bookSST: true, type: 'base64' }):
-             XLSX.writeFile(wb, fn || ('exported-data_' + cur_date + '.' + (type || 'xlsx')));
+        ForceParse() {
+            if (this.processing) {
+                return;
+            }
+            var locale = this.localeData.notie || {};
+            var fallback = this.fallbackLocaleData.notie || {};
+            var started = locale.thirty_one !== undefined ? locale.thirty_one : fallback.thirty_one;
+            var busy = locale.thirty_two !== undefined ? locale.thirty_two : fallback.thirty_two;
+            var failed = locale.thirty_three !== undefined ? locale.thirty_three : fallback.thirty_three;
+
+            this.parse_manual_active = true;
+            this.start_parse_status();
+            this.set_processing(true);
+            setTimeout(() => {
+                if (this.parse_manual_active) {
+                    this.parse_manual_active = false;
+                    this.set_processing(false);
+                }
+            }, 120000);
+            fetch(`${path_prefix}/api/parse`, {method: 'POST', cache: 'no-store'})
+                .then((response) => response.json().then((data) => ({status: response.status, data: data})))
+                .then((res) => {
+                    if (res.status === 409 || (res.data && res.data.error === 'busy')) {
+                        notie.alert({type: 'warning', text: busy, time: 5});
+                    } else if (!res.data || res.data.error) {
+                        this.parse_manual_active = false;
+                        this.set_processing(false);
+                        notie.alert({type: 'error', text: failed, time: 5});
+                    } else if (res.data.status === 'started') {
+                        notie.alert({type: 'success', text: started, time: 3});
+                    } else {
+                        this.parse_manual_active = false;
+                        this.set_processing(false);
+                        notie.alert({type: 'success', text: started, time: 3});
+                        this.refresh_emails_after_parse();
+                    }
+                })
+                .catch(() => {
+                    this.parse_manual_active = false;
+                    this.set_processing(false);
+                    notie.alert({type: 'error', text: failed, time: 5});
+                });
+        },
+        toggle_autorefresh() {
+            this.autorefresh_paused = !this.autorefresh_paused;
+            window.localStorage['autorefresh_paused'] = this.autorefresh_paused;
+            if (!this.autorefresh_paused) {
+                this.start_parse_status();
+                this.refresh_emails_after_parse();
+            } else {
+                this.parse_countdown = '';
+                if (!this.parse_manual_active) {
+                    this.stop_parse_status();
+                    this.set_processing(false);
+                }
+            }
+        },
+        stop_parse_status() {
+            if (this.parse_status_timer) {
+                clearTimeout(this.parse_status_timer);
+                this.parse_status_timer = null;
+            }
+            this.parse_status_initialized = false;
+            this.parse_countdown = '';
+        },
+        autorefresh_title() {
+            var locale = this.localeData.pager || {};
+            var fallback = this.fallbackLocaleData.pager || {};
+            var key = this.autorefresh_paused ? 'autorefresh_resume_title' : 'autorefresh_pause_title';
+            return locale[key] !== undefined ? locale[key] : fallback[key];
+        },
+        refresh_stats_after_parse() {
+            if (typeof stats_app === 'undefined' || !stats_app || typeof stats_app.force_refresh !== 'function') {
+                return;
+            }
+            ['overall_pie', 'filtered_pie', 'filtered_top_senders', 'filtered_top_recipients'].forEach((chart_type) => {
+                try {
+                    stats_app.force_refresh(chart_type);
+                } catch (err) {
+                    console.error('Stats refresh failed:', err);
+                }
+            });
+        },
+        refresh_emails_after_parse() {
+            if (!this.autorefresh_paused) {
+                this.refresh_stats_after_parse();
+            }
+            var $table = $('#emails-list');
+            if ($table.length && $table.is(':visible') && $table.find('tbody tr').length > 0) {
+                this.loadEmails(false);
+            } else {
+                this.loadEmails(true);
+            }
+        },
+        should_block_processing() {
+            return !this.autorefresh_paused || this.parse_manual_active === true;
+        },
+        set_processing(state) {
+            if (state && !this.should_block_processing()) {
+                state = false;
+            }
+            this.processing = state;
+            if (state) {
+                $('#emails-list td.filter_linked span').addClass('disabled');
+            } else {
+                $('#emails-list td.filter_linked span').removeClass('disabled');
+            }
+        },
+        format_countdown(total) {
+            total = Math.max(0, Math.floor(total));
+            var h = Math.floor(total / 3600);
+            var m = Math.floor((total % 3600) / 60);
+            var s = total % 60;
+            var pad = (n) => (n < 10 ? '0' : '') + n;
+            return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+        },
+        start_parse_status() {
+            if (this.parse_status_timer) {
+                return;
+            }
+            if (this.autorefresh_paused && !this.parse_manual_active) {
+                return;
+            }
+            var poll = () => {
+                fetch(`${path_prefix}/api/parse_status?_=${Date.now()}`, {cache: 'no-store'})
+                    .then((response) => response.json())
+                    .then((res) => {
+                        if (this.autorefresh_paused && !this.parse_manual_active) {
+                            this.stop_parse_status();
+                            return;
+                        }
+                        if (!this.parse_status_initialized) {
+                            this.parse_status_initialized = true;
+                            this.parse_done_marker = res.marker || '';
+                            this.parse_status_running = !!res.running;
+                            if (res.running) {
+                                this.set_processing(true);
+                            }
+                        } else {
+                            var was_running = this.parse_status_running;
+                            var was_manual = this.parse_manual_active;
+                            this.parse_status_running = !!res.running;
+                            var refresh = false;
+                            if (res.running) {
+                                this.set_processing(true);
+                            } else {
+                                if (was_running) {
+                                    this.set_processing(false);
+                                    refresh = true;
+                                }
+                                if (res.marker && res.marker !== this.parse_done_marker) {
+                                    refresh = true;
+                                }
+                            }
+                            if (res.marker) {
+                                this.parse_done_marker = res.marker;
+                            }
+                            if (refresh) {
+                                this.parse_manual_active = false;
+                            }
+                            if (refresh && (!this.autorefresh_paused || was_manual)) {
+                                if ($('#mail-modal').modal('is active')) {
+                                    $('#mail-modal').modal('hide all');
+                                    setTimeout(() => {
+                                        this.email_modal_appearance('fade');
+                                    }, 1000);
+                                }
+                                this.refresh_emails_after_parse();
+                            }
+                        }
+                        if (this.autorefresh_paused) {
+                            this.parse_countdown = '';
+                        } else if (res.running) {
+                            this.parse_countdown = '';
+                        } else if (res.next_parse_in !== undefined && res.next_parse_in !== null) {
+                            this.parse_countdown = this.format_countdown(res.next_parse_in);
+                        } else {
+                            this.parse_countdown = '';
+                        }
+                        if (this.autorefresh_paused && !this.parse_manual_active) {
+                            this.stop_parse_status();
+                        } else {
+                            this.parse_status_timer = setTimeout(poll, 1000);
+                        }
+                    })
+                    .catch(() => {
+                        if (this.autorefresh_paused && !this.parse_manual_active) {
+                            this.stop_parse_status();
+                            return;
+                        }
+                        this.parse_status_timer = setTimeout(poll, 5000);
+                    });
+            };
+            poll();
+        },
+        ExportPrompt() {
+            var locale = this.localeData.user_settings || {};
+            var fallback = this.fallbackLocaleData.user_settings || {};
+            var prompt = locale.export_prompt !== undefined ? locale.export_prompt : fallback.export_prompt;
+            var current = locale.export_current_page !== undefined ? locale.export_current_page : fallback.export_current_page;
+            var all = locale.export_all_pages !== undefined ? locale.export_all_pages : fallback.export_all_pages;
+            var cancel = locale.export_cancel !== undefined ? locale.export_cancel : fallback.export_cancel;
+
+            notie.select({
+                text: prompt,
+                cancelText: cancel,
+                cancelCallback: function() {},
+                choices: [
+                    {type: 4, text: current, handler: () => this.ExportToExcel('xlsx', null, null, false)},
+                    {type: 1, text: all, handler: () => this.ExportToExcel('xlsx', null, null, true)},
+                ]
+            });
+        },
+        export_columns() {
+            var columns = [];
+            $('#emails-list thead th').each(function() {
+                columns.push({
+                    id: $(this).attr('id'),
+                    label: $(this).text().trim(),
+                    width: Math.round($(this).get(0).getBoundingClientRect().width) || 100
+                });
+            });
+            return columns;
+        },
+        css_color_to_hex(color) {
+            if (!color || typeof color !== 'string') {
+                return null;
+            }
+            color = color.trim();
+            if (/^#[0-9a-f]{6}$/i.test(color)) {
+                return color.substring(1).toUpperCase();
+            }
+            if (/^#[0-9a-f]{3}$/i.test(color)) {
+                return (color[1] + color[1] + color[2] + color[2] + color[3] + color[3]).toUpperCase();
+            }
+            var match = color.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+            if (match) {
+                var toHex = (value) => parseInt(value, 10).toString(16).padStart(2, '0');
+                return (toHex(match[1]) + toHex(match[2]) + toHex(match[3])).toUpperCase();
+            }
+            return null;
+        },
+        export_row_color(code) {
+            if (!this.settings.colored) {
+                return null;
+            }
+            var color = this.css_color_to_hex((this.settings.status_color || {})[code]);
+            if (!color) {
+                return null;
+            }
+            if (this.settings.dark && code !== 'NOFILTER') {
+                color = this.shadeColor('#' + color, -40).substring(1);
+            }
+            return color;
+        },
+        apply_export_row_colors(wb, emails, columns) {
+            if (!this.settings.colored) {
+                return;
+            }
+            var status_index = columns.findIndex((column) => column.id === 'status');
+            if (status_index < 0) {
+                return;
+            }
+            var ws = wb.Sheets[wb.SheetNames[0]];
+            if (!ws) {
+                return;
+            }
+            var text_rgb = this.settings.dark ? 'FFFFFF' : '000000';
+            emails.forEach((m, row_index) => {
+                var code = (m.status && m.status.code) ? m.status.code : 'unknown';
+                var rgb = this.export_row_color(code);
+                if (!rgb) {
+                    return;
+                }
+                columns.forEach((column, col_index) => {
+                    var address = XLSX.utils.encode_cell({r: row_index + 1, c: col_index});
+                    if (!ws[address]) {
+                        return;
+                    }
+                    ws[address].s = ws[address].s || {};
+                    ws[address].s.fill = {patternType: 'solid', fgColor: {rgb: rgb}};
+                    ws[address].s.font = ws[address].s.font || {};
+                    ws[address].s.font.color = {rgb: text_rgb};
+                });
+            });
+        },
+        localized_status(code) {
+            var locale = this.localeData.filters || {};
+            var fallback = this.fallbackLocaleData.filters || {};
+            var key = 'status_filter_' + code;
+            if (locale[key] !== undefined) {
+                return locale[key];
+            }
+            return fallback[key] !== undefined ? fallback[key] : code;
+        },
+        export_cell_value(column_id, m) {
+            switch (column_id) {
+                case 'timestamp':
+                    return this.format_date(m.timestamp, datetime_format, false);
+                case 'id':
+                    return m.id;
+                case 'status':
+                    return this.localized_status((m.status && m.status.code) ? m.status.code : 'unknown');
+                case 'mail_from':
+                    return m.mail_from;
+                case 'mail_to':
+                    var mail_to = m.mail_to;
+                    if (!_.isEmpty(m.mail_to_alias) && (mail_to.match(/\[[^\]]*]/g) == null)) {
+                        mail_to = '[{"mail_to": "' + Object.keys(m.mail_to_alias) + '", "mail_to_alias": "' + Object.values(m.mail_to_alias) + '"}]';
+                    }
+                    return mail_to;
+                case 'subject':
+                    return m.subject;
+                case 'size':
+                    return m.size;
+                case 'first_attempt':
+                    return this.format_date(m.first_attempt, datetime_format, false);
+                case 'last_attempt':
+                    return this.format_date(m.last_attempt, datetime_format, false);
+                case 'client':
+                    return this.format_host(m.client && m.client.host, m.client && m.client.ip);
+                case 'relay':
+                    return this.format_host(m.relay && m.relay.host, m.relay && m.relay.ip, m.relay && m.relay.port);
+                default:
+                    return '';
+            }
+        },
+        build_export_table(columns, emails) {
+            var table = document.createElement('table');
+            var thead = document.createElement('thead');
+            var head_row = document.createElement('tr');
+            columns.forEach(function(column) {
+                var th = document.createElement('th');
+                th.textContent = column.label;
+                head_row.appendChild(th);
+            });
+            thead.appendChild(head_row);
+            table.appendChild(thead);
+
+            var tbody = document.createElement('tbody');
+            emails.forEach((m) => {
+                var row = document.createElement('tr');
+                columns.forEach((column) => {
+                    var td = document.createElement('td');
+                    td.textContent = this.export_cell_value(column.id, m);
+                    row.appendChild(td);
+                });
+                tbody.appendChild(row);
+            });
+            table.appendChild(tbody);
+            return table;
+        },
+        style_export_sheet(wb, columns) {
+            var ws = wb.Sheets[wb.SheetNames[0]];
+            if (!ws) {
+                return;
+            }
+            ws['!cols'] = columns.map((column) => ({wpx: column.width || 100}));
+            if (ws['!ref']) {
+                var range = XLSX.utils.decode_range(ws['!ref']);
+                for (var c = range.s.c; c <= range.e.c; c++) {
+                    var cell = ws[XLSX.utils.encode_cell({r: 0, c: c})];
+                    if (cell) {
+                        cell.s = {
+                            font: {bold: true},
+                            fill: {patternType: 'solid', fgColor: {rgb: 'D9D9D9'}},
+                            alignment: {vertical: 'center'}
+                        };
+                    }
+                }
+            }
+        },
+        export_write(wb, type, fn, dl) {
+            var cur_date = new Date(Date.now());
+            cur_date = this.format_date(cur_date, datetime_format, true);
+            return dl ?
+                XLSX.write(wb, {bookType: type, bookSST: true, type: 'base64', cellStyles: true}) :
+                XLSX.writeFile(wb, fn || ('exported-data_' + cur_date + '.' + (type || 'xlsx')), {cellStyles: true});
+        },
+        async fetch_all_emails() {
+            var limit = 1000;
+            var page = 1;
+            var all = [];
+            var total = null;
+            while (true) {
+                var url = this.get_emails_url(page, limit);
+                var res = await fetch(url, {cache: 'no-store'}).then((response) => {
+                    window.app.handleAuthResponse(response);
+                    return response.json();
+                });
+                if (res.error || !res.result) {
+                    throw new Error(res.error || 'Invalid export response');
+                }
+                var rows = res.result;
+                all = all.concat(rows);
+                total = res.count;
+                if (rows.length === 0 || (total !== undefined && total !== null && all.length >= total) || page > 10000) {
+                    break;
+                }
+                page += 1;
+            }
+            return all;
+        },
+        ExportToExcel(type, fn, dl, all_pages) {
+            var columns = this.export_columns();
+            if (!all_pages) {
+                var source = document.getElementById('emails-list');
+                var $clone = $(source).clone();
+                $clone.find('td.status span').each(function() {
+                    var code = $(this).text().trim();
+                    $(this).text(window.app.localized_status(code));
+                });
+                var wb = XLSX.utils.table_to_book($clone[0], {sheet: 'sheet1'});
+                this.style_export_sheet(wb, columns);
+                this.apply_export_row_colors(wb, this.emails, columns);
+                return this.export_write(wb, type, fn, dl);
+            }
+            this.fetch_all_emails().then((emails) => {
+                var table = this.build_export_table(columns, emails);
+                var wb = XLSX.utils.table_to_book(table, {sheet: 'sheet1'});
+                this.style_export_sheet(wb, columns);
+                this.apply_export_row_colors(wb, emails, columns);
+                this.export_write(wb, type, fn, dl);
+            }).catch((err) => {
+                console.error(err);
+                var locale = this.localeData.user_settings || {};
+                var fallback = this.fallbackLocaleData.user_settings || {};
+                var text = locale.export_error !== undefined ? locale.export_error : fallback.export_error;
+                notie.alert({type: 'error', text: text, time: 6});
+            });
         },
         arrowKeyUnBind() {
             document.onkeydown = null;
@@ -283,7 +955,6 @@ const app = Vue.createApp({
         // bind arrow keys for modal arrow buttons
         arrowKeyBind(modal) {
             document.onkeydown = function(e) {
-                //console.log(e.which)
                 switch(e.which) {
                     case 33: //page up
                     break;
@@ -300,7 +971,7 @@ const app = Vue.createApp({
                     break;
 
                     case 37: case 36:// left and home
-                    if (window.app.index <= 0) {
+                    if (window.app.index <= 0 && window.app.page <= 1) {
                         $('.prev_email').blur();
                     } else {
                         $('.prev_email').focus();
@@ -308,7 +979,7 @@ const app = Vue.createApp({
                     break;
 
                     case 39: case 35:// right and end
-                    if (window.app.index >= window.app.msg_length-1) {
+                    if (window.app.index >= window.app.msg_length-1 && window.app.page >= window.app.page_count) {
                         $('.next_email').blur();
                     } else {
                         $('.next_email').focus();
@@ -359,21 +1030,19 @@ const app = Vue.createApp({
                 // check if element under cursor is scrollable
                 if ($(e.target.parentElement).outerWidth() - $(e.target.parentElement).get(0).scrollWidth > -1 ) {
                     if (touchendX < touchstartX) {
-                        if (window.app.index >= window.app.msg_length-1) {
+                        if (window.app.index >= window.app.msg_length-1 && window.app.page >= window.app.page_count) {
                             $('.next_email').blur();
                         } else {
                             $('.next_email').focus();
-                            //console.log($('#mail-modal i.angle.right.icon:not(.double)'))
                             $('#mail-modal i.angle.right.icon:not(.double)').focus().click();
                             this.swiped = true;
                         }
                     }
                     if (touchendX > touchstartX) {
-                        if (window.app.index <= 0) {
+                        if (window.app.index <= 0 && window.app.page <= 1) {
                             $('.prev_email').blur();
                         } else {
                             $('.prev_email').focus();
-                            //console.log($('#mail-modal i.angle.left.icon:not(.double)'))
                             $('#mail-modal i.angle.left.icon:not(.double)').focus().click();
                             this.swiped = true;
                         }
@@ -385,51 +1054,86 @@ const app = Vue.createApp({
 
           //}
         },
+        set_boot_loader_text () {
+            var text = this.localeData.loading !== undefined
+                ? this.localeData.loading
+                : this.fallbackLocaleData.loading;
+            $('#boot-loader-text').html(text || '');
+        },
         async loadLocaleMessages () {
             const app = this;
+            const reloadOnce = function () {
+                try {
+                    if (window.sessionStorage.getItem('mlp_locale_reload')) {
+                        return false;
+                    }
+                    window.sessionStorage.setItem('mlp_locale_reload', '1');
+                } catch (e) {
+                    return false;
+                }
+                return true;
+            };
 
+            let fallback = null;
             if ('fallbackLocaleData' in window.localStorage) {
-                this.fallbackLocaleData = JSON.parse(window.localStorage['fallbackLocaleData']);
+                try {
+                    fallback = JSON.parse(window.localStorage['fallbackLocaleData']);
+                } catch (e) {
+                    window.localStorage.removeItem('fallbackLocaleData');
+                }
+            }
+            if (fallback && Object.keys(fallback).length > 0) {
+                this.fallbackLocaleData = fallback;
             } else {
                 await $.getJSON(path_prefix + "/static/locales/en.json")
                     .done(function(json_data_fallback) {
-                    window.localStorage.setItem("fallbackLocaleData", JSON.stringify(json_data_fallback));
+                        window.localStorage.setItem("fallbackLocaleData", JSON.stringify(json_data_fallback));
+                        app.fallbackLocaleData = json_data_fallback;
                     })
-                    // set fallback if no locales could be fetched
-                    .fail(function(json_data_fallback) {
+                    .fail(function() {
                         text = "Error! No locales were loaded (maybe locales directory is empty)! Check console log for details and fix all errors!";
                         notie.alert({type: 'error', text: text, stay: true});
                         $("#login").append('<button onClick="window.location.reload();" class="ui button primary refresh-button"><i class="sync icon"></i> Reload page</button>');
                         $(".logo").hide();
                         $('#user-settings').hide();
-                        //document.write("Error! No locales weren't loaded (maybe locales directory is empty)! Check console log for details and fix all errors!");
                         app.toggleLoading(false);
-                    })
+                    });
             }
-            
+
+            let locale = null;
             if ('localeData' in window.localStorage) {
-                this.localeData = JSON.parse(window.localStorage['localeData']);
+                try {
+                    locale = JSON.parse(window.localStorage['localeData']);
+                } catch (e) {
+                    window.localStorage.removeItem('localeData');
+                }
+            }
+            if (locale && Object.keys(locale).length > 0) {
+                this.localeData = locale;
             } else {
-                await $.getJSON(path_prefix + "/static/locales/"+this.settings.locale+".json")
+                await $.getJSON(path_prefix + "/static/locales/" + this.settings.locale + ".json")
                     .done(function(json_data) {
                         window.localStorage.setItem("localeData", JSON.stringify(json_data));
+                        app.localeData = json_data;
                         $(".logo").hide();
                         $('#user-settings').hide();
-                        //setTimeout(() => location.reload(), 1000);
-                        location.reload();
+                        if (reloadOnce()) {
+                            location.reload();
+                        }
                     })
-                    // set fallback en locale if no current browser locale is supported
-                    .fail(function(json_data) {                        
-                        window.localStorage.setItem("localeData", window.localStorage['fallbackLocaleData']);
+                    .fail(function() {
+                        window.localStorage.setItem("localeData", JSON.stringify(app.fallbackLocaleData));
                         window.localStorage.setItem("locale", "en");
                         window.localStorage.setItem("falled_back", true);
+                        app.localeData = app.fallbackLocaleData;
                         $(".logo").hide();
                         $('#user-settings').hide();
-                        //setTimeout(() => location.reload(), 1000);
-                        location.reload()
-                    })
-
+                        if (reloadOnce()) {
+                            location.reload();
+                        }
+                    });
             }
+            this.set_boot_loader_text();
         },
         // for coloring
         shadeColor(color, percent) {
@@ -485,20 +1189,13 @@ const app = Vue.createApp({
             return output;
         },
         ToggleStickyHeader(thead) {
-
-            $('.hide-sticky-header-button i').toggleClass('down').toggleClass('up');
-
-            if (parseInt(thead.css('top')) != -271) {
-                window.localStorage['sticky_header_visible']=false;
-                thead.animate({
-                    top: '-271px'
-                })
-            } else {
-                window.localStorage['sticky_header_visible']=true;
-                thead.animate({
-                    top: '0px'
-                })
-            }
+            var row = thead.find('tr').first();
+            var offset = -Math.max(row.outerHeight() || 0, 0);
+            var collapsed = thead.data('header-collapsed') !== true;
+            thead.data('header-collapsed', collapsed);
+            window.localStorage['sticky_header_visible'] = collapsed ? 'false' : 'true';
+            thead.stop(true, false).animate({top: collapsed ? offset : 0}, 250);
+            $('.hide-sticky-header-button i').toggleClass('down', collapsed).toggleClass('up', !collapsed);
         },
         showTips(a,index,type) {
             $('#tips-modal').modal({
@@ -510,7 +1207,81 @@ const app = Vue.createApp({
                     blurring: this.settings.blurring
                 }).modal('show');
         },
+        load_donate_iframe() {
+            var githubBtn = document.querySelector('#donate-modal iframe');
+            if (githubBtn && !githubBtn.getAttribute('src') && githubBtn.dataset.src) {
+                githubBtn.src = githubBtn.dataset.src;
+            }
+        },
+        refresh_favicon() {
+            var href = `${path_prefix}/brand_logo?v=${Date.now()}`;
+            document.querySelectorAll('link[rel~="icon"]').forEach((link) => link.parentNode.removeChild(link));
+            var icon = document.createElement('link');
+            icon.rel = 'icon';
+            icon.href = href;
+            document.head.appendChild(icon);
+        },
+        upload_brand_logo() {
+            if (this.$refs.brandLogoInput) {
+                this.$refs.brandLogoInput.click();
+            }
+        },
+        on_brand_logo_selected(event) {
+            var file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) {
+                return;
+            }
+            var form = new FormData();
+            form.append('logo', file);
+            fetch(`${path_prefix}/api/brand_logo`, {method: 'POST', body: form, cache: 'no-store'})
+                .then((response) => response.json().then((data) => ({status: response.status, data: data})))
+                .then((res) => {
+                    if (res.status === 200 && res.data && res.data.status === 'ok') {
+                        this.refresh_favicon();
+                        setTimeout(() => location.reload(), 300);
+                    } else {
+                        this.brand_logo_error();
+                    }
+                })
+                .catch(() => this.brand_logo_error());
+        },
+        remove_brand_logo() {
+            var locale = this.localeData.user_settings || {};
+            var fallback = this.fallbackLocaleData.user_settings || {};
+            var text = locale.brand_logo_remove_confirm !== undefined ? locale.brand_logo_remove_confirm : fallback.brand_logo_remove_confirm;
+            var submit = locale.brand_logo_remove_confirm_button !== undefined ? locale.brand_logo_remove_confirm_button : fallback.brand_logo_remove_confirm_button;
+            var cancel = locale.export_cancel !== undefined ? locale.export_cancel : fallback.export_cancel;
+            notie.confirm({
+                text: text,
+                submitText: submit,
+                cancelText: cancel,
+                submitCallback: () => this.remove_brand_logo_confirmed(),
+                cancelCallback: function() {}
+            });
+        },
+        remove_brand_logo_confirmed() {
+            fetch(`${path_prefix}/api/brand_logo`, {method: 'DELETE', cache: 'no-store'})
+                .then((response) => response.json())
+                .then((res) => {
+                    if (res && res.status === 'ok') {
+                        this.refresh_favicon();
+                        setTimeout(() => location.reload(), 300);
+                    } else {
+                        this.brand_logo_error();
+                    }
+                })
+                .catch(() => this.brand_logo_error());
+        },
+        brand_logo_error() {
+            var locale = this.localeData.notie || {};
+            var fallback = this.fallbackLocaleData.notie || {};
+            var text = locale.brand_logo_error !== undefined ? locale.brand_logo_error : fallback.brand_logo_error;
+            notie.alert({type: 'error', text: text, time: 6});
+        },
         showDonate(a,index,type) {
+            // Load the external GitHub button only when the dialog is actually opened
+            this.load_donate_iframe();
             $('#donate-modal').modal({
                 onHidden: function () {
                     //$('body').removeClass('scrolling');
@@ -519,6 +1290,64 @@ const app = Vue.createApp({
                     inverted: false,
                     blurring: this.settings.blurring
                 }).modal('show');
+            this.$nextTick(() => this.load_donate_iframe());
+        },
+        check_donate_status() {
+            if (!login || this.donate_status_pending) {
+                return;
+            }
+            this.donate_status_pending = true;
+            fetch(`${path_prefix}/api/donate_status?_=${Date.now()}`, {cache: 'no-store'})
+                .then((response) => response.json())
+                .then((res) => {
+                    this.donate_status_pending = false;
+                    this.donate_status_checked = true;
+                    this.donate_licensed = !!(res && res.licensed === true);
+                    if (!this.donate_licensed) {
+                        this.show_donate_if_due();
+                    }
+                })
+                .catch(() => {
+                    this.donate_status_pending = false;
+                });
+        },
+        show_donate_if_due() {
+            if (!login || this.donate_licensed) {
+                return;
+            }
+            if ($('#donate-modal').modal('is active')) {
+                return;
+            }
+            var week = 7 * 24 * 60 * 60 * 1000;
+            var last = parseInt(window.localStorage['donate_modal_last_shown'] || '0', 10);
+            if (isNaN(last)) {
+                last = 0;
+            }
+            if (Date.now() - last < week) {
+                return;
+            }
+            window.localStorage['donate_modal_last_shown'] = Date.now();
+            this.$nextTick(() => this.showDonate());
+        },
+        maybe_show_donate(attempt) {
+            attempt = attempt || 0;
+            if (!login) {
+                return;
+            }
+            if (!this.loaded_settings || !this.settings || this.settings.blurring === undefined || this.loading) {
+                if (attempt < 20) {
+                    setTimeout(() => this.maybe_show_donate(attempt + 1), 500);
+                }
+                return;
+            }
+            if (this.donate_licensed) {
+                return;
+            }
+            if (!this.donate_status_checked) {
+                this.check_donate_status();
+                return;
+            }
+            this.show_donate_if_due();
         },
         showSettings(a,index,type) {
             $('#settings-modal').modal({
@@ -574,31 +1403,92 @@ const app = Vue.createApp({
                 return moment(new Date(text)).utc().format(format);
             }
         },
-        callResizableTableColumns($found_table) {
-
-            // cleanup before colResizable() call
-            if ($('.JCLRgrips').length > 0) {
-                $found_table.colResizable({ 
-                    disable : true,
-                    flush: true
-                });
-                $('.JCLRgrips').remove();
+        format_host(host, ip, port) {
+            if (!host && !ip) {
+                return '';
             }
+            var address = ip || '';
+            if (ip && port) {
+                address += ':' + port;
+            }
+            if (host && address) {
+                return host + ' (' + address + ')';
+            }
+            return host || address;
+        },
+        ensureResizableColgroup($table) {
+            var columns = $table.find('thead th:visible').length;
+            var $colgroup = $table.children('colgroup.resizer-colgroup');
+            if ($colgroup.length === 1 && $colgroup.children('col').length === columns) {
+                return;
+            }
+            $table.children('colgroup.resizer-colgroup').remove();
+            var colgroup = document.createElement('colgroup');
+            colgroup.className = 'resizer-colgroup';
+            for (var i = 0; i < columns; i++) {
+                colgroup.appendChild(document.createElement('col'));
+            }
+            $table.prepend(colgroup);
+        },
+        resizableTableReady($table) {
+            var columns = $table.find('thead th:visible').length;
+            var $colgroup = $table.children('colgroup.resizer-colgroup');
+            return $table.hasClass('JColResizer')
+                && ($('.JCLRgrips').length > 0)
+                && ($colgroup.length === 1)
+                && ($colgroup.children('col').length === columns);
+        },
+        resetResizableTableColumns($found_table) {
+            if (this.resizable_init_timer) {
+                clearTimeout(this.resizable_init_timer);
+                this.resizable_init_timer = null;
+            }
+            if (($('.JCLRgrips').length > 0) || $found_table.hasClass('JColResizer')) {
+                try {
+                    $found_table.colResizable({
+                        disable: true,
+                        flush: true
+                    });
+                } catch (e) {
+                    // ignore partial/old plugin state
+                }
+            }
+            $('.JCLRgrips').remove();
+            $found_table.children('colgroup.resizer-colgroup').remove();
+            $(document).off('.JColResizer');
+        },
+        callResizableTableColumns($found_table) {
+            this.resetResizableTableColumns($found_table);
+            $found_table.addClass('resizable');
+
             // dirty timeout for correct table width set
-            setTimeout(() => {
-                $found_table.colResizable({
+            this.resizable_init_timer = setTimeout(() => {
+                this.resizable_init_timer = null;
+                var $table = $('.emails-list');
+                if (!$table.length || !document.contains($table[0]) || !$table.is(':visible')) {
+                    return;
+                }
+                if ($table[0] !== $found_table[0]) {
+                    this.resetResizableTableColumns($table);
+                    $table.addClass('resizable');
+                } else if (this.resizableTableReady($table)) {
+                    return;
+                }
+                this.ensureResizableColgroup($table);
+                $table.colResizable({
                     postbackSafe: true,
                     liveDrag:true,
                     useLocalStorage: true,
-                    minWidth: 60,
-                    disabledColumns: [8] // disable last column (button)
+                    minWidth: 60
                 });
+                // to fix resizable handlers height
+                $('.JColResizer').css('max-height', $table.height());
             }, 600);
-            
 
-            // to fix resizable handlers height
-            $('.JColResizer').css('max-height', $found_table.height());
-
+        },
+        disableResizableTableColumns($found_table) {
+            this.resetResizableTableColumns($found_table);
+            $found_table.removeClass('resizable');
         },
         callSort(th) {
                 this.order = $(th).attr('id').split(' ').pop();
@@ -610,6 +1500,253 @@ const app = Vue.createApp({
 
                 this.saveSort();
                 this.loadEmails(true);
+        },
+        is_column_hidden(column) {
+            return this.forced_hidden_columns.indexOf(column) >= 0 || this.hidden_columns.indexOf(column) >= 0;
+        },
+        is_protected_column(column) {
+            return column === 'timestamp' || column === 'status';
+        },
+        hideable_columns() {
+            return [
+                {id: 'id', label: 'queue_id'},
+                {id: 'mail_from', label: 'mail_from'},
+                {id: 'mail_to', label: 'mail_to'},
+                {id: 'subject', label: 'subject'},
+                {id: 'size', label: 'size'},
+                {id: 'first_attempt', label: 'first_attempt'},
+                {id: 'last_attempt', label: 'last_attempt'},
+                {id: 'client', label: 'client'},
+                {id: 'relay', label: 'relay'}
+            ];
+        },
+        column_label(key) {
+            var locale = this.localeData.emails_list || {};
+            var fallback = this.fallbackLocaleData.emails_list || {};
+            return locale[key] !== undefined ? locale[key] : fallback[key];
+        },
+        load_hidden_columns() {
+            try {
+                var saved = JSON.parse(window.localStorage['hidden_columns'] || '[]');
+                if (Array.isArray(saved)) {
+                    this.hidden_columns = saved
+                        .map((column) => column === 'queue_id' ? 'id' : column)
+                        .filter((column) => !this.is_protected_column(column) && this.forced_hidden_columns.indexOf(column) < 0);
+                }
+            } catch (e) {
+                this.hidden_columns = [];
+            }
+        },
+        save_hidden_columns() {
+            window.localStorage['hidden_columns'] = JSON.stringify(this.hidden_columns);
+        },
+        toggle_column(column) {
+            if (this.is_protected_column(column) || this.forced_hidden_columns.indexOf(column) >= 0) {
+                return;
+            }
+            var index = this.hidden_columns.indexOf(column);
+            if (index >= 0) {
+                this.hidden_columns.splice(index, 1);
+            } else {
+                this.hidden_columns.push(column);
+            }
+            this.save_hidden_columns();
+            this.close_columns_menu();
+            this.loadEmails(true);
+        },
+        show_all_columns() {
+            this.hidden_columns = [];
+            this.save_hidden_columns();
+            this.close_columns_menu();
+            this.loadEmails(true);
+        },
+        close_columns_menu() {
+            $('#columns-context-menu').removeClass('animate').empty();
+        },
+        closeTouchSelectMenu() {
+            $('#touch-select-menu, #touch-select-backdrop').remove();
+            $(window).off('resize.touchSelectMenu');
+            $(document).off('keydown.touchSelectMenu');
+        },
+        openTouchSelectMenu(select) {
+            this.closeTouchSelectMenu();
+            if (!select || select.disabled || !select.options || select.options.length === 0) {
+                return;
+            }
+            var self = this;
+            var rect = select.getBoundingClientRect();
+            var viewport = window.visualViewport ? {
+                width: window.visualViewport.width,
+                height: window.visualViewport.height
+            } : {
+                width: window.innerWidth,
+                height: window.innerHeight
+            };
+            var menu = document.createElement('div');
+            menu.id = 'touch-select-menu';
+            for (var i = 0; i < select.options.length; i++) {
+                var option = select.options[i];
+                var item = document.createElement('div');
+                item.className = 'item' + (i === select.selectedIndex ? ' selected' : '') + (option.disabled ? ' disabled' : '');
+                item.textContent = option.text;
+                item.dataset.value = option.value;
+                var optionStyle = window.getComputedStyle(option);
+                if (optionStyle.backgroundColor && optionStyle.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+                    item.style.backgroundColor = optionStyle.backgroundColor;
+                }
+                if (optionStyle.color) {
+                    item.style.color = optionStyle.color;
+                }
+                if (!option.disabled) {
+                    var chooseItem = function (e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        select.value = this.dataset.value;
+                        select.dispatchEvent(new Event('change', {bubbles: true}));
+                        self.closeTouchSelectMenu();
+                    };
+                    item.addEventListener('click', chooseItem);
+                    item.addEventListener('touchstart', function (e) {
+                        var touch = e.changedTouches && e.changedTouches[0];
+                        if (touch) {
+                            this.__touchItemX = touch.clientX;
+                            this.__touchItemY = touch.clientY;
+                        }
+                    }, {passive: true});
+                    item.addEventListener('touchend', function (e) {
+                        var touch = e.changedTouches && e.changedTouches[0];
+                        if (touch && this.__touchItemX !== undefined
+                            && (Math.abs(touch.clientX - this.__touchItemX) > 10 || Math.abs(touch.clientY - this.__touchItemY) > 10)) {
+                            return;
+                        }
+                        chooseItem.call(this, e);
+                    }, {passive: false});
+                }
+                menu.appendChild(item);
+            }
+            var openedAt = Date.now();
+            var backdrop = document.createElement('div');
+            backdrop.id = 'touch-select-backdrop';
+            var closeBackdrop = function (e) {
+                if (Date.now() - openedAt < 400) {
+                    return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                self.closeTouchSelectMenu();
+            };
+            backdrop.addEventListener('mousedown', closeBackdrop);
+            backdrop.addEventListener('touchstart', closeBackdrop, {passive: false});
+            document.body.appendChild(backdrop);
+            document.body.appendChild(menu);
+            var width = Math.min(Math.max(rect.width, 160), Math.max(120, viewport.width - 16));
+            menu.style.width = width + 'px';
+            menu.style.left = Math.max(8, Math.min(rect.left, viewport.width - width - 8)) + 'px';
+            var menuHeight = menu.getBoundingClientRect().height;
+            var top = rect.bottom + 4;
+            if (top + menuHeight > viewport.height - 8) {
+                top = Math.max(8, rect.top - menuHeight - 4);
+            }
+            menu.style.top = top + 'px';
+            $(window).one('resize.touchSelectMenu', function () {
+                self.closeTouchSelectMenu();
+            });
+            $(document).one('keydown.touchSelectMenu', function (e) {
+                if (e.key === 'Escape') {
+                    self.closeTouchSelectMenu();
+                }
+            });
+        },
+        open_columns_menu(event, $table) {
+            event.preventDefault();
+            event.stopPropagation();
+            var menu = document.getElementById('columns-context-menu');
+            if (!menu) {
+                return false;
+            }
+            $(menu).empty();
+
+            var locale = this.localeData.emails_list || {};
+            var fallback = this.fallbackLocaleData.emails_list || {};
+            var title = locale.columns_menu !== undefined ? locale.columns_menu : fallback.columns_menu;
+            var hide_text = locale.hide_column !== undefined ? locale.hide_column : fallback.hide_column;
+            var show_text = locale.show_column !== undefined ? locale.show_column : fallback.show_column;
+            var show_all_text = locale.show_all_columns !== undefined ? locale.show_all_columns : fallback.show_all_columns;
+            var reset_text = locale.reset_columns_width !== undefined ? locale.reset_columns_width : fallback.reset_columns_width;
+
+            let close = document.createElement('i');
+            close.className = 'close large icon link';
+            close.addEventListener('click', () => this.close_columns_menu(), {once: true});
+            $(menu).append(close);
+
+            let heading = document.createElement('span');
+            heading.className = 'menu-item-nonhover';
+            let heading_text = document.createElement('u');
+            heading_text.textContent = title;
+            heading.appendChild(heading_text);
+            $(menu).append(heading);
+
+            var hidden = this.hidden_columns;
+            this.hideable_columns().forEach(function(column) {
+                var id = column.id;
+                if (window.app.forced_hidden_columns.indexOf(id) >= 0) {
+                    return;
+                }
+                var is_hidden = hidden.indexOf(id) >= 0;
+                let item = document.createElement('span');
+                item.className = 'menu-item';
+                let icon = document.createElement('i');
+                icon.className = is_hidden ? 'eye icon' : 'eye slash icon';
+                item.prepend(icon);
+                item.appendChild(document.createTextNode(' ' + window.app.column_label(column.label)));
+                item.setAttribute('title', is_hidden ? show_text : hide_text);
+                item.addEventListener('click', function() {
+                    window.app.toggle_column(id);
+                }, {once: true});
+                $(menu).append(item);
+            });
+
+            if (hidden.length > 0) {
+                let show_all = document.createElement('span');
+                show_all.className = 'menu-item';
+                let icon = document.createElement('i');
+                icon.className = 'eye icon';
+                show_all.prepend(icon);
+                show_all.appendChild(document.createTextNode(' ' + show_all_text));
+                show_all.addEventListener('click', function() {
+                    window.app.show_all_columns();
+                }, {once: true});
+                $(menu).append(show_all);
+            }
+
+            if (this.settings.resizable) {
+                let reset = document.createElement('span');
+                reset.className = 'menu-item';
+                let icon = document.createElement('i');
+                icon.className = 'sync alternate icon';
+                reset.prepend(icon);
+                reset.appendChild(document.createTextNode(' ' + reset_text));
+                reset.addEventListener('click', function() {
+                    window.localStorage.removeItem('emails-list');
+                    window.app.close_columns_menu();
+                    window.app.loadEmails(true);
+                }, {once: true});
+                $(menu).append(reset);
+            }
+
+            menu.style.left = event.clientX + 'px';
+            menu.style.top = event.clientY + 'px';
+            $(menu).addClass('animate');
+            requestAnimationFrame(() => {
+                var rect = menu.getBoundingClientRect();
+                if (rect.right > window.innerWidth) {
+                    menu.style.left = Math.max(0, window.innerWidth - rect.width - 10) + 'px';
+                }
+                if (rect.bottom > window.innerHeight) {
+                    menu.style.top = Math.max(0, window.innerHeight - rect.height - 10) + 'px';
+                }
+            });
+            return false;
         },
         returnAllowedString(string) {
             string_check = string.match(/[()\\/$?+\[\]]/);
@@ -648,14 +1785,13 @@ const app = Vue.createApp({
         multiple_check(object) {
 
             try {
-                //console.log(object.text())
                 parsed = JSON.parse(object.text())
                 return parsed;
             } catch (e) {
                 return null;
             }
         },
-        multiple_process_view(array,object,mode) {
+        multiple_process_view(array,object,mode,popup_position) {
             // check parent type
 
             parent = $(object).parent()
@@ -669,15 +1805,16 @@ const app = Vue.createApp({
                 
             }
             var counter = 1;
-            //console.log(array)
             for (const element of array) {
-
+                var txt;
+                var txt_alias;
 
                 if (typeof element === 'object' && element !== null) {
-                    var txt = document.createTextNode(element['mail_to']);
-                    var txt_alias = element['mail_to_alias'];
+                    txt = document.createTextNode(element['mail_to']);
+                    txt_alias = element['mail_to_alias'];
                 } else {
-                    var txt = document.createTextNode(element);
+                    txt = document.createTextNode(element);
+                    txt_alias = undefined;
                 }
 
                 let span = document.createElement('span');
@@ -700,7 +1837,7 @@ const app = Vue.createApp({
                 } else {
                     text = this.localeData.filters.filter_link_tip
                 }
-                window.app.bindMailtoFilterClick(tooltip);
+                window.app.bindMailtoFilterClick(tooltip, false, true);
                 //if ((mode == 1) && (!(window.matchMedia('(max-width: 767px)').matches))) {
                 if ((mode == 1) && (!(window.app.is_mobile))) {
 
@@ -740,7 +1877,7 @@ const app = Vue.createApp({
                             on    : 'hover',
                             inline: true,
                             hoverable: true,
-                            position: 'top center',
+                            position: popup_position || 'top center',
                             variation: variation,
                             //distanceAway: -7
                         });
@@ -773,12 +1910,12 @@ const app = Vue.createApp({
             }
             return object
         },
-        bindMailtoFilterClick (object,is_multiple) {
-            $(object).on("click", function(e){
-                if (!($('#mail-modal').is(':visible'))) {
+        bindMailtoFilterClick (object,is_multiple,force) {
+            $(object).off('click.mailtofilter').on('click.mailtofilter', function(e){
+                var multiple;
+                if (force || !($('#mail-modal').is(':visible'))) {
                     if (is_multiple) {
                         multiple = window.app.returnAllowedString(e.target.innerText.replace(/[\[\]']+/g,''))
-                        console.log(multiple)
                         // Use regex to match period followed by any whitespace characters
                         const match = multiple.match(/^.*?\.\s+(.*)/);
                         if (match) {
@@ -792,12 +1929,96 @@ const app = Vue.createApp({
                     }
 
                    // multiple = window.app.returnAllowedString(e.target.innerText.replace(/[\[\]']+/g,'')).replace('*', '').trim()
-                    window.app.search = multiple;
-                    window.app.search_by = 'mail_to';
                     e.stopPropagation();
-                    window.app.debounce_emails(true);
+                    window.app.apply_metadata_filter('mail_to', multiple, !!force);
                 }
             })
+        },
+        bind_modal_filter_links() {
+            var tip = this.localeData.filters.filter_link_tip !== undefined ? this.localeData.filters.filter_link_tip : this.fallbackLocaleData.filters.filter_link_tip;
+            var locale = this.localeData.emails_list || {};
+            var fallback = this.fallbackLocaleData.emails_list || {};
+            var labels = {
+                id: 'queue_id',
+                timestamp: 'timestamp',
+                status: 'status_code',
+                mail_from: 'mail_from',
+                mail_to: 'mail_to',
+                subject: 'subject',
+                client: 'client',
+                relay: 'relay'
+            };
+            var label_for = function (field) {
+                var key = labels[field] || field;
+                return locale[key] !== undefined ? locale[key] : fallback[key];
+            };
+            var title_for = function (field) {
+                return tip + " «" + label_for(field) + "»";
+            };
+
+            var $meta = $('#email-metadata');
+
+            $meta.find('[data-metadata-search]').each(function () {
+                var $value = $(this);
+                var field = $value.data('metadata-search');
+                $value.attr('title', title_for(field))
+                    .off('click.metadatafilter')
+                    .on('click.metadatafilter', function (e) {
+                        e.stopPropagation();
+                        var value = window.app.returnAllowedString($value.text()).trim();
+                        window.app.apply_metadata_filter(field, value, true);
+                    });
+            });
+
+            var $timestamp = $meta.find('[data-metadata-date="timestamp"]');
+            $timestamp.attr('title', title_for('timestamp'))
+                .off('click.metadatafilter')
+                .on('click.metadatafilter', function (e) {
+                    e.stopPropagation();
+                    $('#mail-modal').modal('hide');
+                    var value = window.app.returnAllowedString($timestamp.text());
+                    window.app.date_filter__gt = value;
+                    window.app.date_filter__lt = value;
+                    window.app.debounce_emails(true);
+                });
+
+            $meta.find('[data-status-code]').each(function () {
+                var $code = $(this);
+                $code.attr('title', title_for('status'))
+                    .off('click.metadatafilter')
+                    .on('click.metadatafilter', function (e) {
+                        e.stopPropagation();
+                        $('#mail-modal').modal('hide');
+                        window.app.mark_status_filter(window.app.returnAllowedString($code.attr('data-status-code')));
+                        window.app.debounce_emails(true);
+                    });
+            });
+
+            var $mail_to = $('#mail_to_details');
+            if ($mail_to.length) {
+                var $recipients = $mail_to.find('span.multiple');
+                if ($recipients.length > 0) {
+                    $mail_to.attr('title', title_for('mail_to'));
+                    $recipients.each(function () {
+                        window.app.bindMailtoFilterClick($(this), true, true);
+                    });
+                } else {
+                    $recipients = $mail_to.find('.multiple_with_aliases span');
+                    if ($recipients.length > 0) {
+                        $recipients.each(function () {
+                            $(this).attr('title', title_for('mail_to'));
+                            window.app.bindMailtoFilterClick($(this), true, true);
+                        });
+                    } else {
+                        var $single = $mail_to.find('span').first();
+                        if ($single.length === 0) {
+                            $single = $mail_to;
+                        }
+                        $single.attr('title', title_for('mail_to'));
+                        window.app.bindMailtoFilterClick($single, false, true);
+                    }
+                }
+            }
         },
         addFilterLink(element) {
             $td = element.find('td');
@@ -808,15 +2029,15 @@ const app = Vue.createApp({
             }
             $td.each(function(i, obj) {
                 $th = $(obj).closest('table').find('th').eq($(obj).index());
+                var column = $th.attr('id');
                 if (($th.attr('id') != "size") && ($th.attr('id') != "refresh-button")) {
                     $(obj).addClass('filter_linked');
                 }
                 if ($th.attr('id') == "id") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text());
-                        window.app.search_by = 'id';
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter('id', value, false);
                     })
                 }
                 if ($th.attr('id') == "status") {
@@ -826,17 +2047,16 @@ const app = Vue.createApp({
                     object.text(window.app.status_localize(object,0));
 
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.status_filter = window.app.returnAllowedString($(obj).find('span').attr('class'));
+                        window.app.mark_status_filter(window.app.returnAllowedString($(obj).find('span').attr('class')));
                         e.stopPropagation();
                         window.app.debounce_emails(true);
                     })
                 }
                 if ($th.attr('id') == "mail_from") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text());
-                        window.app.search_by = 'mail_from';
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter('mail_from', value, false);
                     })
                 }   
                 if ($th.attr('id') == "mail_to") {
@@ -869,12 +2089,18 @@ const app = Vue.createApp({
                     }
                     
                 }
+                if (column == "client" || column == "relay") {
+                    $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
+                        e.stopPropagation();
+                        window.app.apply_metadata_filter(column, value, false);
+                    })
+                }
                 if ($th.attr('id') == "subject") {
                     $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.search = window.app.returnAllowedString($(obj).text());
-                        window.app.search_by = 'subject';
+                        var value = window.app.returnAllowedString($(obj).text()).trim();
                         e.stopPropagation();
-                        window.app.debounce_emails(true);
+                        window.app.apply_metadata_filter('subject', value, false);
                     })
                 }
                 if ($th.attr('id') == "timestamp") {
@@ -906,28 +2132,50 @@ const app = Vue.createApp({
 
             if (thead.find('.hide-sticky-header-button').length == 0) {
                 thead.append('<div class="hide-sticky-header-button"><i class="ui chevron up icon"></i></div>');
-                $('.hide-sticky-header-button').on( "click", function() {
+                thead.find('.hide-sticky-header-button').on('click', function() {
                     window.app.ToggleStickyHeader(thead);
                 });
             }
 
-            if (parseInt(thead.css('top')) != -271) {
-                $('.hide-sticky-header-button i').removeClass('down').addClass('up');
-            } else {
-                $('.hide-sticky-header-button i').removeClass('up').addClass('down');
-            }
+            var collapsed = window.localStorage['sticky_header_visible'] !== 'true';
+            var row = thead.find('tr').first();
+            var offset = -Math.max(row.outerHeight() || 0, 0);
+            thead.data('header-collapsed', collapsed);
+            thead.css('top', collapsed ? offset : 0);
+            $('.hide-sticky-header-button i').toggleClass('down', collapsed).toggleClass('up', !collapsed);
         },
         toggleLoading(state) {
+            var $boot = $('#boot-loader');
+            if (this.boot_hide_timer) {
+                clearTimeout(this.boot_hide_timer);
+                this.boot_hide_timer = null;
+            }
+            if (this.boot_display_timer) {
+                clearTimeout(this.boot_display_timer);
+                this.boot_display_timer = null;
+            }
             if (state) {
                 $('body').removeClass('scrolling');
                 this.loading = true;
                 $("#main-wrapper").hide();
                 var isDark = (window.localStorage['dark'] === 'true');
+                $boot.css('display', 'flex');
+                // force a frame so showing a previously faded loader can transition in
+                void $boot[0].offsetWidth;
+                $boot.removeClass('boot-loader-hidden');
                 $('#loading-modal').modal({closable: false,blurring: this.settings.blurring,inverted: !isDark}).modal('show');
             } else {
                 $('#loading-modal').modal('hide');
                 $("#main-wrapper").show()
                 this.loading = false;
+                this.boot_hide_timer = setTimeout(() => {
+                    this.boot_hide_timer = null;
+                    $boot.addClass('boot-loader-hidden');
+                    this.boot_display_timer = setTimeout(() => {
+                        this.boot_display_timer = null;
+                        $boot.hide();
+                    }, 300);
+                }, 300);
                 //$('body').addClass('scrolling');
             }
         },
@@ -961,17 +2209,27 @@ const app = Vue.createApp({
 
                 table.hide();
                 $('.JCLRgrips').hide();
+            } else {
+                table.show();
+                $('.JCLRgrips').show();
             }
         },
         loadAccounts() {
             var url = base_url2;
-            var no_results = false;
 
-            return fetch(url).then(function (response) {
+            return fetch(url, {cache: 'no-store'}).then((response) => {
+                this.handleAuthResponse(response);
+                var contentType = response.headers.get('content-type') || '';
+                if (!response.ok || contentType.indexOf('application/json') < 0) {
+                    this.forceLogout();
+                    throw new Error('invalid auth response');
+                }
                 return response.json();
             }).then((res) => {
                 this.accounts = res;
-            })
+            }).catch((err) => {
+                console.error('Unable to load accounts:', err);
+            });
 
         },
         validation(skip) {
@@ -1069,35 +2327,60 @@ const app = Vue.createApp({
                             })
                 }
         },
+        get_emails_url(page, limit) {
+            var url = base_url, queries = 0;
+
+            if (this.search.length > 0) {
+                url += `?equal=${this.isEqual}`;
+                queries += 1;
+            }
+
+            for (var f in this.email_filter) {
+                url += (queries === 0) ? '?' : '&';
+                url += `${f}=${encodeURIComponent(this.email_filter[f])}`;
+                queries += 1;
+            }
+
+            url += (queries === 0) ? '?' : '&';
+            url += `page=${page}&limit=${limit}`;
+            url += `&order=${this.order}&order_dir=${this.order_dir}&_=${Date.now()}`;
+            return url;
+        },
+        prepare_emails(list) {
+            list = list || [];
+            for (let i = 0; i < list.length; i++) {
+                // process messages with single recipient with alias
+                if ((!(_.isEmpty(list[i].mail_to_alias))) && (list[i].mail_to.match(/\[[^\]]*]/g)==null)) {
+                    list[i].mail_to = '[{"mail_to": "'+Object.keys(list[i].mail_to_alias)+'", "mail_to_alias": "'+Object.values(list[i].mail_to_alias)+'"}]';
+                }
+                list[i].timestamp = this.format_date(list[i].timestamp,datetime_format,false);
+                list[i].first_attempt = this.format_date(list[i].first_attempt,datetime_format,false);
+                list[i].last_attempt = this.format_date(list[i].last_attempt,datetime_format,false);
+            }
+            return list;
+        },
         loadEmails(refresh,processing) {
 
-            fetch(base_url4).then(function (response) {
+            fetch(base_url4, {cache: 'no-store'}).then(function (response) {
                 return response.json();
             })
             .then((res) => {
                 if (res['processing']) {
-                    //console.log("Processing is running. Dont't refresh!")
-                    if (!window.app.processing) {
+                    if (!window.app.processing && window.app.should_block_processing()) {
                         if (this.localeData.notie.twenty_seven == undefined) {
                             text = this.fallbackLocaleData.notie.twenty_seven
                         } else {
                             text = this.localeData.notie.twenty_seven
                         }
-                        window.app.processing = true
+                        window.app.set_processing(true);
                         notie.alert({type: 'info', text: text, time: 5});
 
                     }
                     setTimeout(() => window.app.loadEmails(refresh,window.app.processing), 1000);
-                    // disable loadEmails call gui elements
-                    // prevent span links click 
-                    $('#emails-list td.filter_linked span').addClass('disabled');
                 } else {
                     if (window.app.processing) {
                         notie.hideAlerts();
-                        window.app.processing = false
-                        // enable loadEmails call gui elements
-                        // prevent span links click
-                        $('#emails-list td.filter_linked span').removeClass('disabled');
+                        window.app.set_processing(false);
                         if ($('#mail-modal').modal('is active')) {
                             $('#mail-modal').modal('hide all');
                             setTimeout(() => {
@@ -1107,10 +2390,6 @@ const app = Vue.createApp({
                     }
 
                     this.check_date_lt();
-
-                    // call to resresh countdown
-                    this.setRefresh();
-
 
                     // check if search_error clear search text
                     if (this.search_error) {
@@ -1126,48 +2405,19 @@ const app = Vue.createApp({
                         }
                     }
 
-                    var url = base_url, queries = 0;
-                    var no_results = false;
-
                     // load saved sort
                     this.loadSort();
 
-                    if (this.search.length > 0) {
-                        // add filter equal flag
-                        url += `?equal=${this.isEqual}`;
-                        queries += 1;
-                    }
-
-                    for (var f in this.email_filter) {
-                        url += (queries === 0) ? '?' : '&';
-                        url += `${f}=${this.email_filter[f]}`;
-                        queries += 1;
-                    }
-
-
-                    url += (queries === 0) ? '?' : '&';
-                    url += `page=${this.page}&limit=${this.settings.page_limit}`;
-                    // add sort string
-                    url += `&order=${this.order}&order_dir=${this.order_dir}`;
+                    var url = this.get_emails_url(this.page, this.settings.page_limit);
 
                     if (this.path_page == 2) {
                         element = $('#emails-list')[0];
 
-                        return fetch(url).then(function (response) {
+                        return fetch(url, {cache: 'no-store'}).then((response) => {
+                            window.app.handleAuthResponse(response);
                             return response.json();
                         }).then((res) => {
-                                this.emails = res['result'];
-                                // get format from .env var
-                                for (let i = 0; i < this.emails.length; i++) {
-                                    // process messages with single recipient with alias
-                                    if ((!(_.isEmpty(this.emails[i].mail_to_alias))) && (this.emails[i].mail_to.match(/\[[^\]]*]/g)==null)) {
-                                        this.emails[i].mail_to = '[{"mail_to": "'+Object.keys(this.emails[i].mail_to_alias)+'", "mail_to_alias": "'+Object.values(this.emails[i].mail_to_alias)+'"}]';
-                                    }
-                                    //console.log(this.emails[i].mail_to)
-                                    this.emails[i].timestamp = this.format_date(this.emails[i].timestamp,datetime_format,false);
-                                    this.emails[i].first_attempt = this.format_date(this.emails[i].first_attempt,datetime_format,false);
-                                    this.emails[i].last_attempt = this.format_date(this.emails[i].last_attempt,datetime_format,false);
-                                }
+                                this.emails = this.prepare_emails(res['result']);
 
                                 this.page_count = res['total_pages'];
                                 this.count = res['count'];
@@ -1175,6 +2425,7 @@ const app = Vue.createApp({
                                 this.toggleLoading(false);
                                 // check for updates
                                 this.updateCheck();
+                                this.maybe_show_donate();
 
                                 // add advanced gui features
                                 this.$nextTick(function () {
@@ -1242,77 +2493,68 @@ const app = Vue.createApp({
                                             if (window.app.is_mobile)
                                             {
                                                 window.app.checkButtonArrow(thead);
-
-                                                // check visibility state
-                                                if (window.localStorage['sticky_header_visible'] !== "true") {
-                                                    window.app.ToggleStickyHeader(thead);
-                                                }
+                                            } else {
+                                                thead.find('.hide-sticky-header-button').remove();
+                                                thead.css('top', 0);
+                                                thead.removeData('header-collapsed');
                                             }
+                                        } else {
+                                            thead.find('.hide-sticky-header-button').remove();
+                                            thead.css('top', 0);
+                                            thead.removeData('header-collapsed');
                                         }
 
                                         if (this.settings.resizable) {
                                             // add class resizable
                                             $found_table.addClass('resizable');
-                                            this.callResizableTableColumns($found_table);
+                                            if (!this.resizableTableReady($found_table)) {
+                                                this.callResizableTableColumns($found_table);
+                                            }
 
                                             if (this.localeData.user_settings.resizable_title_tip == undefined) {
                                                 text = this.fallbackLocaleData.user_settings.resizable_title_tip
                                             } else {
                                                 text = this.localeData.user_settings.resizable_title_tip
                                             }
+                                            var hidden_names = this.hideable_columns()
+                                                .filter((column) => this.is_column_hidden(column.id))
+                                                .map((column) => this.column_label(column.label));
+                                            if (hidden_names.length > 0) {
+                                                var hidden_title = this.localeData.user_settings.hidden_columns_title !== undefined ? this.localeData.user_settings.hidden_columns_title : this.fallbackLocaleData.user_settings.hidden_columns_title;
+                                                text += ' ' + hidden_title + ' ' + hidden_names.join(', ');
+                                            }
                                             thead.find('th').attr('title',text)
-                                            // reset colResizable() widths states
-                                            thead.find('th:not(#refresh-button)').one( "contextmenu", function() {
-                                                window.localStorage.removeItem($found_table.attr('id'));
-                                                window.app.loadEmails(true);
-                                                return false;
-                                            });
                                         } else {
                                             // cleanup if colResizable() was called earlier
-                                            $('.JCLRgrips').hide();
-                                            $found_table.removeClass('resizable');
+                                            this.disableResizableTableColumns($found_table);
                                         }
+
+                                        thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function(e) {
+                                            window.app.open_columns_menu(e, $(this).closest('table'));
+                                            return false;
+                                        });
                                     }
 
                                     // styling of statuses and status filter dropdown
-                                    if (!$found_table.find('td:nth-child(3)').hasClass('styled')) {
-                                        $found_table.find('td:nth-child(3):contains("deferred")').addClass('styled')/*.prepend(this.settings.status_icon['deferred'])*/;
-                                        $found_table.find('td:nth-child(3):contains("sent")').addClass('styled')/*.prepend(this.settings.status_icon['sent'])*/;
-                                        $found_table.find('td:nth-child(3):contains("reject")').addClass('styled')/*.prepend(this.settings.status_icon['reject'])*/;
-                                        $found_table.find('td:nth-child(3):contains("bounced")').addClass('styled')/*.prepend(this.settings.status_icon['bounced'])*/;
-                                        $found_table.find('td:nth-child(3):contains("multiple")').addClass('styled')/*.prepend(this.settings.status_icon['multiple'])*/;
-                                        $found_table.find('td:nth-child(3):contains("unknown")').addClass('styled')/*.prepend(this.settings.status_icon['unknown'])*/;
+                                    if (!$found_table.find('td.status').hasClass('styled')) {
+                                        $found_table.find('td.status:contains("deferred")').addClass('styled')/*.prepend(this.settings.status_icon['deferred'])*/;
+                                        $found_table.find('td.status:contains("sent")').addClass('styled')/*.prepend(this.settings.status_icon['sent'])*/;
+                                        $found_table.find('td.status:contains("reject")').addClass('styled')/*.prepend(this.settings.status_icon['reject'])*/;
+                                        $found_table.find('td.status:contains("bounced")').addClass('styled')/*.prepend(this.settings.status_icon['bounced'])*/;
+                                        $found_table.find('td.status:contains("multiple")').addClass('styled')/*.prepend(this.settings.status_icon['multiple'])*/;
+                                        $found_table.find('td.status:contains("unknown")').addClass('styled')/*.prepend(this.settings.status_icon['unknown'])*/;
                                     }
 
                                     if (this.settings.colored) {
-                                        var filter_email = $('#filter-email');
-
                                         for (let x in this.settings.status_color) {
                                             var color = this.settings.status_color[x];
-                                            var text_color = "black";
-
-                                            // coloring based on dark mode
                                             if (this.settings.dark) {
-                                                if (x != 'NOFILTER') {
-                                                    color = this.shadeColor(color,-40);
-                                                } else {
-                                                    color = this.settings.status_color.NOFILTER_dark;
-                                                }
-                                                text_color = "white";
+                                                color = x != 'NOFILTER'
+                                                    ? this.shadeColor(color,-40)
+                                                    : this.settings.status_color.NOFILTER_dark;
                                             }
-
-                                            $found_table.find('td:nth-child(3):contains("'+x+'")').closest('tr').css('background-color',color);
-
-                                            $('#filter-email option[value="'+x+'"]').css({'background-color':color, 'color': text_color});
-                                        } 
-
-                                        // coloring current selected option
-
-                                        filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
-                                        filter_email.one('change', function () {
-                                            filter_email.css({'background-color': filter_email[0].options[filter_email[0].selectedIndex].style.backgroundColor, 'color': text_color});
-                                        });
-
+                                            $found_table.find('td.status:contains("'+x+'")').closest('tr').css('background-color',color);
+                                        }
                                     }
                                     // styling sorted column
                                     var sort_column = thead.find('th.asc, th.desc');
@@ -1403,11 +2645,11 @@ const app = Vue.createApp({
         auth() {
             window.location = path_prefix+'/auth';
         },
-        async copy_ton_to_clipboard() {
+        async copy_donation_to_clipboard() {
             try {                
                 if (navigator.clipboard && window.isSecureContext) {
-                    await navigator.clipboard.writeText(this.ton_wallet);
-                    document.execCommand("copy", this.ton_wallet);
+                    await navigator.clipboard.writeText(this.donation_receive);
+                    document.execCommand("copy", this.donation_receive);
                     if (this.localeData.notie.thirty == undefined) {
                         text = this.fallbackLocaleData.notie.thirty
                     } else {
@@ -1427,11 +2669,11 @@ const app = Vue.createApp({
                 $('#ton_address_placeholder input').select();
             }
             catch (err) {
-                console.log(err)
+                console.error(err)
             }
         },
-        show_ton() {
-            $('#ton_address_placeholder input').val(this.ton_wallet);
+        show_donation() {
+            $('#ton_address_placeholder input').val(this.donation_receive);
             $('#ton_address_placeholder').show();
         },
         emails_back() {
@@ -1446,8 +2688,30 @@ const app = Vue.createApp({
                 this.setDark($(element));
                 $(element).show();
                 this.updateCheck();
+                this.maybe_show_donate();
             });
             
+        },
+        handleAuthResponse(response) {
+            if (response.status === 401 || response.redirected) {
+                this.forceLogout();
+                throw new Error('unauthorized');
+            }
+            return response;
+        },
+        forceLogout() {
+            if (this.force_logout_started) {
+                return;
+            }
+            this.force_logout_started = true;
+            try {
+                window.localStorage.clear();
+                window.sessionStorage.clear();
+            } catch (e) {
+                // ignore storage access errors
+            }
+            this.clear_cookies();
+            window.location = path_prefix + '/logout';
         },
         logout() {
             // keep locale and mode settings
@@ -1457,6 +2721,9 @@ const app = Vue.createApp({
             var dark = localStorage.getItem('dark');
             var hidden_settings_tips = localStorage.getItem('hidden_settings_tips');
             var hidden_stats = localStorage.getItem('hidden_stats');
+            var hidden_columns = localStorage.getItem('hidden_columns');
+            var autorefresh_paused = localStorage.getItem('autorefresh_paused');
+            var donate_modal_last_shown = localStorage.getItem('donate_modal_last_shown');
             localStorage.clear();
             localStorage.setItem('localeData',localeData);
             localStorage.setItem('fallbackLocaleData',fallbackLocaleData);
@@ -1464,6 +2731,15 @@ const app = Vue.createApp({
             localStorage.setItem('dark',dark);
             localStorage.setItem('hidden_settings_tips',hidden_settings_tips);
             localStorage.setItem('hidden_stats',hidden_stats);
+            if (hidden_columns !== null) {
+                localStorage.setItem('hidden_columns',hidden_columns);
+            }
+            if (autorefresh_paused !== null) {
+                localStorage.setItem('autorefresh_paused',autorefresh_paused);
+            }
+            if (donate_modal_last_shown !== null) {
+                localStorage.setItem('donate_modal_last_shown',donate_modal_last_shown);
+            }
 
             // clear stats
             this.clear_cookies('filtered_pie');
@@ -1476,8 +2752,15 @@ const app = Vue.createApp({
             window.location = path_prefix+'/logout';
 
         },
+        toggle_password(field) {
+            this[field] = !this[field];
+        },
         show_acc_modal(a,index,type) {
             this.edit_type = type;
+            this.password = '';
+            this.password2 = '';
+            this.show_password = false;
+            this.show_password2 = false;
 
             modal = $('#acc-modal');
 
@@ -1516,23 +2799,17 @@ const app = Vue.createApp({
                 } else {
                     text_no_tls = window.app.localeData.emails_list.status_notls
             }
+            var found = false;
             if (m[index] !== undefined) {
                 mail_obj = JSON.parse(JSON.stringify(m[index]))
-                var found = false
                 mail_obj.lines.forEach(element => {
                     if (element['message'].indexOf("TLS") >=0) {
                         found = true
                     }
                 });
-            } else {
-                console.log("Something went wrong with getTLS icon!");
             }
 
             return found ? [text_tls,window.app.settings.status_icon['tls']] : [text_no_tls,window.app.settings.status_icon['no_tls']]
-            /*} else {
-                console.log("Something went wrong with getTLS icon!");
-                return [this.settings.status_icon['unknown'],'question']
-            }*/
         },
         email_modal_appearance(transition) {
 
@@ -1585,6 +2862,15 @@ const app = Vue.createApp({
             /*console.log(key)
             console.log(index)*/
 
+            if (index < 0 || index >= m.length) {
+                if (index < 0) {
+                    this.change_modal_page(this.page - 1, key, transition, true);
+                } else {
+                    this.change_modal_page(this.page + 1, key, transition, false);
+                }
+                return;
+            }
+
             this.msg = m[index];
             this.index = index;
             this.msg_length = m.length;
@@ -1603,33 +2889,166 @@ const app = Vue.createApp({
                 }
                 
                 object = $('#email-metadata #mail_to_details')
-                if (window.app.multiple_check(object) !== null) {
-                    window.app.multiple_process_view(window.app.multiple_check(object), object,2)
+                // Rebuild from the current message so manual recipient rendering never goes stale.
+                object.empty();
+                var mailto_value = $('<span>').text(window.app.msg.mail_to);
+                object.append(mailto_value);
+                if (window.app.multiple_check(mailto_value) !== null) {
+                    window.app.multiple_process_view(window.app.multiple_check(mailto_value), mailto_value,1,'top left')
                 }
                 window.app.multiple_status_localize($('#email-metadata code'));
 
+                // The status <td> is reused by Vue between modals, so its inline
+                // background must be reset explicitly to avoid a stale color.
+                var status_cell = $('#email-metadata #status_code').parent();
+                var multiple_status = $('#email-metadata .recipient-status-list').length > 0;
+                if (!status_cell.length) {
+                    status_cell = $('#email-metadata .recipient-status-list').closest('td');
+                }
+
                 if (this.settings.colored) {
-                    var brightness = 0;
-                    if (this.settings.dark) {
-                        brightness = -40;
+                    var brightness = this.settings.dark ? -40 : 0;
+                    var status_colors = this.settings.status_color || {};
+                    var status_color = function (code) {
+                        var color = status_colors[code];
+                        return color ? window.app.shadeColor(color, brightness) : '';
+                    };
+                    if (multiple_status) {
+                        // Multiple recipients: keep the cell neutral and color each detailed status
+                        status_cell.css('background-color','inherit');
+                        $('#email-metadata .recipient-status-code').each(function () {
+                            var code = $(this).attr('data-status-code') || $(this).text().trim();
+                            $(this).closest('.recipient-status').css('background-color', status_color(code) || 'inherit');
+                        });
+                    } else {
+                        status_cell.css('background-color', status_color(m[index].status.code));
                     }
-                    //console.log(m[index].status.code)
-                    //console.log($('#email-metadata #status_code').parent())
-                    //$('#email-metadata td:contains("'+m[index].status.code+'")').css('background-color',this.shadeColor(this.settings.status_color[m[index].status.code],brightness));
-                    $('#email-metadata #status_code').parent().css('background-color',this.shadeColor(this.settings.status_color[m[index].status.code],brightness));
-                    $('#mail-modal .header').css('background-color',this.shadeColor(this.settings.status_color[m[index].status.code],brightness));
+                    $('#mail-modal .header').css('background-color',status_color(m[index].status.code));
 
 
                 } else {
                     // change to inherit due to dark mode changes
-                    //$('#email-metadata td:contains("'+m[index].status.code+'")').css('background-color','inherit');
-                    $('#email-metadata #status_code').parent().css('background-color','inherit');
+                    status_cell.css('background-color','inherit');
                     $('#mail-modal .header').css('background-color','inherit');
+                    $('#email-metadata .recipient-status').css('background-color','inherit');
                 }
 
                 // status localize
                 $('#email-metadata #status_code').text(window.app.status_localize($('#email-metadata #status_code'),0))
+                window.app.bind_modal_filter_links();
             });
+        },
+        change_modal_page(target_page, key, transition, open_last) {
+            if (this.modal_page_loading) {
+                return;
+            }
+            target_page = parseInt(target_page, 10);
+            if (!target_page || target_page < 1 || target_page > this.page_count) {
+                return;
+            }
+            if (target_page === this.page) {
+                if (this.emails.length > 0) {
+                    var same_page_index = open_last ? this.emails.length - 1 : 0;
+                    this.show_email_modal(this.emails, same_page_index, key, transition);
+                }
+                return;
+            }
+            this.modal_page_loading = true;
+            var url = this.get_emails_url(target_page, this.settings.page_limit);
+            fetch(url, {cache: 'no-store'}).then((response) => {
+                window.app.handleAuthResponse(response);
+                return response.json();
+            }).then((res) => {
+                var list = this.prepare_emails(res['result']);
+                if (list.length === 0) {
+                    this.modal_page_loading = false;
+                    return;
+                }
+                // The target page is already loaded here, so skip the page watcher reload.
+                this.page_reset = true;
+                this.page = target_page;
+                this.emails = list;
+                this.page_count = res['total_pages'];
+                this.count = res['count'];
+                this.modal_page_loading = false;
+                var index = open_last ? list.length - 1 : 0;
+                this.$nextTick(() => {
+                    this.page_reset = false;
+                    this.apply_emails_table_styles();
+                    this.show_email_modal(list, index, key, transition);
+                });
+            }).catch(() => {
+                this.modal_page_loading = false;
+            });
+        },
+        show_first_email() {
+            this.change_modal_page(1, 'home', 'fade right', false);
+        },
+        show_last_email() {
+            this.change_modal_page(this.page_count, 'end', 'fade left', true);
+        },
+        apply_emails_table_styles() {
+            var $found_table = $('.emails-list');
+            var thead = $found_table.find('thead');
+
+            $found_table.find('#'+this.order).removeClass().addClass(this.order_dir);
+
+            if (this.count != 0) {
+                var text;
+                if (this.localeData.tips.five == undefined) {
+                    text = this.fallbackLocaleData.tips.five;
+                } else {
+                    text = this.localeData.tips.five;
+                }
+                $found_table.find('tbody tr').attr('title', text);
+
+                $('.emails-list th:not(#refresh-button)').one('click', function () {
+                    window.app.callSort(this);
+                });
+            }
+
+            if (!$found_table.find('td.status').hasClass('styled')) {
+                $found_table.find('td.status:contains("deferred")').addClass('styled');
+                $found_table.find('td.status:contains("sent")').addClass('styled');
+                $found_table.find('td.status:contains("reject")').addClass('styled');
+                $found_table.find('td.status:contains("bounced")').addClass('styled');
+                $found_table.find('td.status:contains("multiple")').addClass('styled');
+                $found_table.find('td.status:contains("unknown")').addClass('styled');
+            }
+
+            if (this.settings.colored) {
+                for (let x in this.settings.status_color) {
+                    var color = this.settings.status_color[x];
+                    if (this.settings.dark) {
+                        color = x != 'NOFILTER'
+                            ? this.shadeColor(color,-40)
+                            : this.settings.status_color.NOFILTER_dark;
+                    }
+                    $found_table.find('td.status:contains("'+x+'")').closest('tr').css('background-color',color);
+                }
+            }
+
+            var sort_column = thead.find('th.asc, th.desc');
+            sort_column.css('background-color', this.settings.status_color['sorted']);
+            $('.emails-list tr:nth-child(n) td:nth-child('+(sort_column.index()+1)+')').each(function (i, obj) {
+                $(obj).css('background-color', window.app.settings.status_color['sorted']);
+            });
+
+            if (this.settings.resizable) {
+                $found_table.addClass('resizable');
+                if (!this.resizableTableReady($found_table)) {
+                    this.callResizableTableColumns($found_table);
+                }
+            } else {
+                this.disableResizableTableColumns($found_table);
+            }
+
+            thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function (e) {
+                window.app.open_columns_menu(e, $(this).closest('table'));
+                return false;
+            });
+
+            this.addFilterLink($found_table);
         },
         settings_saved(val) {
             this.onSettingsUpdated(val);
@@ -1649,6 +3068,7 @@ const app = Vue.createApp({
             window.localStorage['saved_filters.search']=this.search;
             window.localStorage['saved_filters.status_filter']=this.status_filter;
             window.localStorage['saved_filters.search_by']=this.search_by;
+            window.localStorage['saved_filters.text_filters']=JSON.stringify(this.text_filters || []);
             window.localStorage['saved_filters.date_filter__gt']=this.date_filter__gt;
             window.localStorage['saved_filters.date_filter__lt']=this.date_filter__lt;
         },
@@ -1673,10 +3093,28 @@ const app = Vue.createApp({
                 this.search = window.localStorage['saved_filters.search'];
             }
             if ('saved_filters.status_filter' in window.localStorage) {
-                this.status_filter = window.localStorage['saved_filters.status_filter'];
+                var saved_status = window.localStorage['saved_filters.status_filter'];
+                this.status_filter = this.normalize_status_filter(saved_status);
             }
             if ('saved_filters.search_by' in window.localStorage) {
                 this.search_by = window.localStorage['saved_filters.search_by'];
+            }
+            if ('saved_filters.text_filters' in window.localStorage) {
+                try {
+                    var saved_text_filters = JSON.parse(window.localStorage['saved_filters.text_filters']);
+                    if (Array.isArray(saved_text_filters)) {
+                        this.text_filters = saved_text_filters.slice(0, 4).map((rule) => ({
+                            field: rule.field,
+                            value: rule.value,
+                            equal: rule.equal !== false && rule.equal !== 'false',
+                            mode: rule.mode === 'or' ? 'or' : 'and',
+                            enabled: rule.enabled !== false && rule.enabled !== 'false',
+                            _key: this.new_text_filter_key()
+                        }));
+                    }
+                } catch (e) {
+                    this.text_filters = [];
+                }
             }
             if ('saved_filters.date_filter__gt' in window.localStorage) {
                 if (window.localStorage['saved_filters.date_filter__gt'] == 'Invalid date') {
@@ -1691,7 +3129,7 @@ const app = Vue.createApp({
                 this.date_filter__lt = window.localStorage['saved_filters.date_filter__lt'];
             }
 
-            if ((this.search !== "") || (this.status_filter !=="NOFILTER") || (this.search_by !=="id") || (this.date_filter__gt !=="") || (this.date_filter__lt !=="")) {
+            if ((this.search !== "") || (this.text_filters || []).length > 0 || (this.status_filter !=="NOFILTER") || (this.search_by !=="id") || (this.date_filter__gt !=="") || (this.date_filter__lt !=="")) {
                 //notie.alert({type: 'warning', text: 'Saved filters are loaded successfully'});
                 if (this.localeData.notie.three == undefined) {
                     text = this.fallbackLocaleData.notie.three
@@ -1705,7 +3143,9 @@ const app = Vue.createApp({
             this.search = "";
             this.isEqual = true;
             this.status_filter = "NOFILTER";
+            this.status_menu_open = false;
             this.search_by = "id";
+            this.text_filters = [];
             // change start date based on saving filters option?
             if (this.settings.filters) {
                 // don't clearup date_filter__gt for optimization purposes! show warning!
@@ -1721,14 +3161,6 @@ const app = Vue.createApp({
                 this.setDuration();
             }
             this.date_filter__lt = "";
-            var text_color = 'black';
-            if (this.settings.dark) {
-                text_color = 'white';
-                color = this.settings.status_color.NOFILTER_dark;
-            } else {
-                color = this.settings.status_color.NOFILTER;
-            }
-            $("#filter-email").css({'background-color':color,'color': text_color});
             if (this.localeData.notie.four == undefined) {
                 text = this.fallbackLocaleData.notie.four
             } else {
@@ -1740,6 +3172,58 @@ const app = Vue.createApp({
         saveCurPage() {
             window.localStorage['cur_page']=this.page;
         },
+        sync_filter_settings_to_local() {
+            var local = this.$refs.localSettings;
+            if (local && local.settings) {
+                local.settings.filters = this.settings.filters;
+                local.settings.default_period = this.settings.default_period;
+                local.settings.default_period_processed = this.settings.default_period_processed;
+            }
+        },
+        persist_filter_settings() {
+            window.localStorage.filters = this.settings.filters;
+            window.localStorage.default_period = this.settings.default_period;
+            this.sync_filter_settings_to_local();
+        },
+        clear_saved_filters() {
+            [
+                'saved_filters.isEqual',
+                'saved_filters.search',
+                'saved_filters.status_filter',
+                'saved_filters.search_by',
+                'saved_filters.date_filter__gt',
+                'saved_filters.date_filter__lt',
+                'saved_filters.text_filters'
+            ].forEach(function (key) {
+                window.localStorage.removeItem(key);
+            });
+        },
+        update_default_period_label() {
+            this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
+            this.sync_filter_settings_to_local();
+        },
+        apply_default_period() {
+            this.update_default_period_label();
+            window.localStorage.default_period = this.settings.default_period;
+            if (!this.settings.filters) {
+                this.setDuration();
+                this.reset_page();
+                this.debounce_emails(true);
+            }
+        },
+        save_filters_changed() {
+            this.$nextTick(() => {
+                this.persist_filter_settings();
+                if (this.settings.filters) {
+                    this.saveFilters();
+                } else {
+                    this.clear_saved_filters();
+                    this.setDuration();
+                }
+                this.reset_page();
+                this.debounce_emails(true);
+            });
+        },
         setDuration() {
             this.$nextTick(function () {
                 if (!(this.settings.filters)) {
@@ -1749,47 +3233,10 @@ const app = Vue.createApp({
                 }
             });
         },
-        countdown (time) {
-          // Update every second
-            clearInterval(this.contdown_timer);
-            if (time >= 1) {
-                this.contdown_timer = setInterval(function() {
-                    if (window.app.contdown_sec >= 1) {
-                        window.app.contdown_sec = --time;
-                        window.app.contdown = window.app.ConvertSeconds(window.app.contdown_sec,true);
-                    }
-                }, 1000);
-            }
-        },
-        setRefresh() {
-            let multiplier = 60; //minute
-            // autorefresh
-            this.$nextTick(function () {
-                clearInterval(window.app.timer);
-                // hide rotation animation after 1s
-                setTimeout(() => $('#navi .sync.icon').removeClass('rotate'), 1000);
-                if (window.app.settings.refresh > 0) {
-
-                    window.app.contdown_sec = window.app.settings.refresh * multiplier;
-                    window.app.timer = setInterval(function(){
-                        if (window.app.settings.refresh !== undefined) {
-                            // show rotation animation
-                            $('#navi .sync.icon').addClass('rotate');
-                            // check if processing then skip autorefresh
-                            if (!(window.app.processing)) {
-                                window.app.loadEmails(false);
-                            }
-                        }
-                    }, window.app.settings.refresh * multiplier * 1000);
-                } else {
-                    window.app.contdown_sec = 0;
-                    window.app.contdown = '';
-                }
-                window.app.countdown (window.app.contdown_sec);
-            });
-        },
         setDark(table) {
             this.$nextTick(function () {
+                document.documentElement.classList.remove('dark-init');
+                $('#app').toggleClass('blur-enabled', !!(this.settings && this.settings.blurring));
                 if ('dark' in window.localStorage) {
                     if (window.localStorage['dark'] === 'true') {
                         $('#app').addClass('dark');
@@ -1843,11 +3290,10 @@ const app = Vue.createApp({
 
             let v = JSON.parse(JSON.stringify(val));
             v.page_limit = Number.parseInt(v.page_limit);
-            v.refresh = Number.parseInt(v.refresh);
             v.default_period = Number.parseInt(v.default_period);
 
 
-            let updatePage = (v.default_period !== Number.parseInt(this.settings.default_period) || v.page_limit !== Number.parseInt(this.settings.page_limit) || v.refresh !== Number.parseInt(this.settings.refresh) /*|| v.marquee !== this.settings.marquee || v.dark !== this.settings.dark*/ || v.colored !== this.settings.colored || v.sticky !== this.settings.sticky || v.resizable !== this.settings.resizable || v.locale !== this.settings.locale || v.filters !== this.settings.filters);
+            let updatePage = (v.default_period !== Number.parseInt(this.settings.default_period) || v.page_limit !== Number.parseInt(this.settings.page_limit) /*|| v.marquee !== this.settings.marquee || v.dark !== this.settings.dark*/ || v.colored !== this.settings.colored || v.sticky !== this.settings.sticky || v.resizable !== this.settings.resizable || v.locale !== this.settings.locale || v.filters !== this.settings.filters);
             
 
             let reload = false;
@@ -1877,6 +3323,10 @@ const app = Vue.createApp({
             }
 
             this.settings = v;
+            $('#app').toggleClass('blur-enabled', !!v.blurring);
+            if (this.localeData && this.localeData.user_settings) {
+                this.settings.default_period_processed = this.ConvertSeconds(this.settings.default_period * 60, false);
+            }
             this.loaded_settings = true;
 
 
@@ -1890,8 +3340,6 @@ const app = Vue.createApp({
                     } else {
                         this.setDuration();
                     }
-
-                    this.setRefresh();
 
                     if (reload) {
                         $("#settings-modal").modal({
@@ -2115,56 +3563,35 @@ const app = Vue.createApp({
 
 
         },
+        addUpdateNotice(version) {
+            window.app.waitForElm('#update_available_placeholder').then((elm) => {
+                if ($('#update_available').length > 0) {
+                    return;
+                }
+                var text = window.app.localeData.footer.four == undefined ? window.app.fallbackLocaleData.footer.four : window.app.localeData.footer.four;
+                var text2 = window.app.localeData.footer.five == undefined ? window.app.fallbackLocaleData.footer.five : window.app.localeData.footer.five;
+                $(elm).append(' | <span id="update_available" class="blinking">' + text + " <a href='https://github.com/drlight17/mta-log-parser/releases/latest' target='_BLANK'>" + version + "</a>" + text2 + '</span>');
+            });
+        },
         async updateCheck() {
             if (!(this.getCookie('mlp_latest_version'))) {
                 await $.getJSON("https://api.github.com/repos/drlight17/mta-log-parser/releases/latest")
                 .done(function(json_data_fallback) {
-                    response = JSON.parse(JSON.stringify(json_data_fallback));
-                    document.cookie = "mlp_latest_version="+response["tag_name"].substring(1)+"; max-age=3600";
-                    //if (parser_version != response["tag_name"].substring(1)) {
-                    if (parser_version.localeCompare(response["tag_name"].substring(1), undefined, { numeric: true, sensitivity: 'base' }) == '-1') {
-                        window.app.waitForElm('#footer > div > span:nth-child(3)').then((elm) => {
-                            if (window.app.localeData.footer.four == undefined) {
-                                text = window.app.fallbackLocaleData.footer.four
-                            } else {
-                                text = window.app.localeData.footer.four
-                            }
-                            if (window.app.localeData.footer.five == undefined) {
-                                text2 = window.app.fallbackLocaleData.footer.five
-                            } else {
-                                text2 = window.app.localeData.footer.five
-                            }
-                            if ($('#update_available').length == 0) {
-                                $(elm).append(' | '+'<span id="update_available" class="blinking">'+text+" <a href='https://github.com/drlight17/mta-log-parser/releases/latest' target='_BLANK'>"+response["tag_name"].substring(1)+"</a>"+text2+'</span>');
-                            }
-                        });
+                    var response = JSON.parse(JSON.stringify(json_data_fallback));
+                    var latest = response["tag_name"].substring(1);
+                    document.cookie = "mlp_latest_version=" + latest + "; max-age=3600";
+                    if (parser_version.localeCompare(latest, undefined, { numeric: true, sensitivity: 'base' }) == '-1') {
+                        window.app.addUpdateNotice(latest);
                     }
                 })
-
-                .fail(function(json_data_fallback) {
-                    document.cookie = "mlp_latest_version="+parser_version+"; max-age=3600";
-                    console.log("Failed to get latest repo version!");
-                    console.log(JSON.parse(JSON.stringify(json_data_fallback)))
-                })
+                .fail(function() {
+                    document.cookie = "mlp_latest_version=" + parser_version + "; max-age=3600";
+                    console.warn("Failed to get latest version from the repository");
+                });
             } else {
-                //if (parser_version != this.getCookie('mlp_latest_version')) {
-                if (parser_version.localeCompare(this.getCookie('mlp_latest_version'), undefined, { numeric: true, sensitivity: 'base' }) == '-1') {
-                    window.app.waitForElm('#footer > div > span:nth-child(2)').then((elm) => {
-                        if (window.app.localeData.footer.four == undefined) {
-                            text = window.app.fallbackLocaleData.footer.four
-                        } else {
-                            text = window.app.localeData.footer.four
-                        }
-                        if (window.app.localeData.footer.five == undefined) {
-                            text2 = window.app.fallbackLocaleData.footer.five
-                        } else {
-                            text2 = window.app.localeData.footer.five
-                        }
-
-                        if ($('#update_available').length == 0) {
-                            $(elm).append(' | '+'<span id="update_available" class="blinking">'+text+" <a href='https://github.com/drlight17/mta-log-parser/releases/latest' target='_BLANK'>"+this.getCookie('mlp_latest_version')+"</a>"+text2+'</span>');
-                        }
-                    });
+                var latest = this.getCookie('mlp_latest_version');
+                if (parser_version.localeCompare(latest, undefined, { numeric: true, sensitivity: 'base' }) == '-1') {
+                    this.addUpdateNotice(latest);
                 }
             }
         },
@@ -2193,16 +3620,32 @@ const app = Vue.createApp({
                 if (entry[0] == 'search') {
                     this.search = entry[1]
                 }
-                if (entry[0] == 'status_filter') {
-                    if (entry[1] == 'sent' || entry[1] == 'reject' || entry[1] == 'deferred' || entry[1] == 'bounced' || entry[1] == 'multiple' || entry[1] == 'unknown') {
-                        this.status_filter = entry[1];
-                    } else {
-                        this.status_filter = 'NOFILTER';
-                    }
+                if (entry[0] == 'status_codes' || entry[0] == 'status_filter') {
+                    this.status_filter = this.normalize_status_filter(entry[1]);
                 }
                 if (entry[0] == 'search_by') {
-                    if (entry[1] == 'id' || entry[1] == 'mail_from' || entry[1] == 'mail_to' || entry[1] == 'subject' || entry[1] == 'log_lines') {
+                    if (entry[1] == 'id' || entry[1] == 'mail_from' || entry[1] == 'mail_to' || entry[1] == 'subject' || entry[1] == 'client' || entry[1] == 'relay' || entry[1] == 'log_lines') {
                         this.search_by = entry[1]
+                    }
+                }
+                if (entry[0] == 'text_filters') {
+                    try {
+                        var url_text_filters = JSON.parse(entry[1]);
+                        if (Array.isArray(url_text_filters)) {
+                            this.text_filters = url_text_filters
+                                .filter((rule) => rule && typeof rule.field === 'string' && typeof rule.value === 'string')
+                                .slice(0, 4)
+                                .map((rule) => ({
+                                    field: rule.field,
+                                    value: rule.value,
+                                    equal: rule.equal !== false && rule.equal !== 'false',
+                                    mode: rule.mode === 'or' ? 'or' : 'and',
+                                    enabled: rule.enabled !== false && rule.enabled !== 'false',
+                                    _key: this.new_text_filter_key()
+                                }));
+                        }
+                    } catch (e) {
+                        this.text_filters = [];
                     }
                 }
                 if (entry[0] == 'date_filter__gt') {
@@ -2267,8 +3710,19 @@ const app = Vue.createApp({
                 link += '&search_by='+this.search_by
             }
 
-            if (this.status_filter) {
-                link += '&status_filter='+this.status_filter
+            var share_text_filters = (this.text_filters || []).filter((rule) => rule.field && rule.value !== "").map((rule) => ({
+                field: rule.field,
+                value: rule.value,
+                equal: rule.equal !== false,
+                mode: rule.mode === 'or' ? 'or' : 'and',
+                enabled: rule.enabled !== false
+            }));
+            if (share_text_filters.length > 0) {
+                link += '&text_filters='+encodeURIComponent(JSON.stringify(share_text_filters));
+            }
+
+            if (this.status_filter && this.status_filter !== 'NOFILTER') {
+                link += '&status_codes='+encodeURIComponent(this.status_filter)
             }
 
             if (this.date_filter__gt) {
@@ -2306,6 +3760,41 @@ const app = Vue.createApp({
         this.onResize();
         window.addEventListener('resize', this.onResize);
 
+        $(document).off('click.statusFilterMenu').on('click.statusFilterMenu', function () {
+            if (window.app) {
+                window.app.status_menu_open = false;
+            }
+        });
+
+        const syncNotieBlur = function () {
+            $('#app').toggleClass('notie-dialog-open', !!document.getElementById('notie-overlay'));
+        };
+        new MutationObserver(syncNotieBlur).observe(document.body, {childList: true});
+        syncNotieBlur();
+
+        // Touch devices cannot open native select pickers reliably; use an in-page menu instead.
+        $(document).off('.forceNativeSelect');
+        $(document).off('.touchSelectMenu');
+        $(document).on('touchstart.touchSelectMenu', 'select.ui.selection.dropdown', function (e) {
+            var touch = e.originalEvent.changedTouches && e.originalEvent.changedTouches[0];
+            if (touch) {
+                this.__touchSelectX = touch.clientX;
+                this.__touchSelectY = touch.clientY;
+            }
+        });
+        $(document).on('touchend.touchSelectMenu', 'select.ui.selection.dropdown', function (e) {
+            if (this.disabled) {
+                return;
+            }
+            var touch = e.originalEvent.changedTouches && e.originalEvent.changedTouches[0];
+            if (touch && this.__touchSelectX !== undefined
+                && (Math.abs(touch.clientX - this.__touchSelectX) > 10 || Math.abs(touch.clientY - this.__touchSelectY) > 10)) {
+                return;
+            }
+            e.preventDefault();
+            window.app.openTouchSelectMenu(this);
+        });
+
         // detect dark mode
         if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches && (localStorage.getItem('dark') === null)) {
             this.settings.dark = true;
@@ -2321,6 +3810,26 @@ const app = Vue.createApp({
         
 
         this.setDark();
+
+        this.load_hidden_columns();
+        $(document).on('click', function(e) {
+            if (!$(e.target).closest('#columns-context-menu').length) {
+                window.app.close_columns_menu();
+            }
+        });
+        $(document).on('contextmenu', function(e) {
+            if (!$(e.target).closest('#columns-context-menu').length) {
+                window.app.close_columns_menu();
+            }
+        });
+        $(window).on('scroll', function() {
+            window.app.close_columns_menu();
+        });
+        $(document).on('keydown', function(e) {
+            if (e.key === 'Escape') {
+                window.app.close_columns_menu();
+            }
+        });
 
         // get current page path
         if (window.location.pathname.slice(-1)=='/') {
@@ -2339,8 +3848,10 @@ const app = Vue.createApp({
             this.path_page = 2;
         }
 
-        // set refresh interval
-        this.setRefresh();
+        // receive parser state changes from the backend
+        if (this.path_page == 2) {
+            this.start_parse_status();
+        }
 
         // show loading modal on the page load
         this.toggleLoading(true);

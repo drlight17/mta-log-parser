@@ -12,6 +12,7 @@ Copyright::
     |        Core Developer(s):                         |
     |                                                   |
     |          (+)  Chris (@someguy123) [Privex]        |
+    |          (+)  Yuri Samoilov (@drlight17)          |
     |                                                   |
     +===================================================+
 
@@ -20,7 +21,10 @@ import argparse
 import asyncio
 import textwrap
 
-from privex.helpers import ErrHelpParser
+class ErrHelpParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_help()
+        self.exit(2, f'{self.prog}: error: {message}\n')
 
 help_text = textwrap.dedent('''\
 
@@ -42,12 +46,13 @@ subparser = parser.add_subparsers()
 
 
 def runserver(opt):
+    from mlp import settings
     from mlp.webui import app
 
     app.run(
         host=opt.host,
         port=opt.port,
-        debug=app.config.get('DEBUG', False)
+        debug=settings.DEBUG
     )
 
 

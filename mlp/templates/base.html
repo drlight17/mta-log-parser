@@ -3,9 +3,78 @@
 <head>
     <!-- add mobile switch gui -->
     <meta name="viewport" content="width=device-width, maximum-scale=1, user-scalable=no" />
-        <!-- add favicon
-    <link rel="shortcut icon" type="image/x-icon" href="/static/images/favicon.ico"/> -->
-    <link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='images/favicon.ico')|version }}"/>
+    <script>try{if(window.localStorage.getItem('dark')==='true'){document.documentElement.classList.add('dark-init');}}catch(e){}</script>
+    <style>
+        html, body { background-color: #fff; }
+        html.dark-init, html.dark-init body { background-color: #1b1c1d; }
+        #boot-loader {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 20000;
+            display: flex;
+            align-items: center;
+            flex-direction: column;
+            gap: 1rem;
+            justify-content: center;
+            background-color: #fff;
+            opacity: 1;
+            transition: opacity .3s ease-in-out;
+        }
+        #boot-loader-text {
+            font-size: 1.42857143rem;
+            color: rgba(0, 0, 0, .87);
+        }
+        html.dark-init #boot-loader-text,
+        #app.dark #boot-loader-text {
+            color: rgba(255, 255, 255, .9);
+        }
+        #boot-loader.boot-loader-hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        html.dark-init #boot-loader,
+        #app.dark #boot-loader {
+            background-color: #1b1c1d;
+        }
+        #loading-modal .loader { display: none!important; }
+        #boot-loader .boot-spinner {
+            position: relative;
+            width: 4.142857rem;
+            height: 4.142857rem;
+            border-radius: 50%;
+        }
+        #boot-loader .boot-spinner::before,
+        #boot-loader .boot-spinner::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            border: .25rem solid transparent;
+            border-radius: 50%;
+        }
+        #boot-loader .boot-spinner::before {
+            border-color: rgba(0, 0, 0, .1);
+        }
+        #boot-loader .boot-spinner::after {
+            border-top-color: #767676;
+            animation: boot-spinner-spin .6s linear infinite;
+        }
+        html.dark-init #boot-loader .boot-spinner::before,
+        #app.dark #boot-loader .boot-spinner::before {
+            border-color: rgba(255, 255, 255, .15);
+        }
+        html.dark-init #boot-loader .boot-spinner::after,
+        #app.dark #boot-loader .boot-spinner::after {
+            border-top-color: #fff;
+        }
+        @keyframes boot-spinner-spin { to { transform: rotate(360deg); } }
+    </style>
+    <link rel="icon" type="{{ brand_logo_mime() }}" href="{{ brand_logo_url() }}"/>
     <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='css/style.css')|version }}"/>
     <!-- custom.css -->
     <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='css/custom.css')|version }}"/>
@@ -31,7 +100,8 @@
 
     <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/underscore-min.min.js') }}"></script>
 
-    <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/xlsx.full.min.js') }}"></script>
+    <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/cpexcel.js')|version }}"></script>
+    <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/xlsx.full.min.js')|version }}"></script>
 
     <!-- add chart.js -->
     <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/chart.umd.min.js') }}"></script>
@@ -42,7 +112,7 @@
             <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/vue.global.min.js') }}" crossorigin="anonymous"></script>
     {% endif %}
 
-    <script src="{{ url_for('static', filename='js/main_app.js')|version }}" path_prefix="{{ settings.path_prefix }}" datetime_format="{{ settings.datetime_format }}" lang_files="{{ settings.lang_files }}" housekeeping_days="{{ settings.housekeeping_days }}" args = "{{ ARGS }}" notie_message="{{ NOTIE_MESSAGE }}" gui_max_log_period="{{ settings.gui_max_log_period }}" login="{{ LOGIN }}" mail_domain="{{ settings.mail_domain }}"  parser_version="{{ VERSION }}" ></script>
+    <script src="{{ url_for('static', filename='js/main_app.js')|version }}" path_prefix="{{ settings.path_prefix }}" datetime_format="{{ settings.datetime_format }}" lang_files="{{ settings.lang_files }}" housekeeping_days="{{ settings.housekeeping_days }}" args = "{{ ARGS }}" notie_message="{{ NOTIE_MESSAGE }}" gui_max_log_period="{{ settings.gui_max_log_period }}" exclude_gui_columns="{{ settings.exclude_gui_columns_json }}" login="{{ LOGIN }}" mail_domain="{{ settings.mail_domain }}"  parser_version="{{ VERSION }}" ></script>
     <script src="{{ url_for('static', filename='js/pager.js')|version }}"></script>
     <script src="{{ url_for('static', filename='js/local_settings.js')|version }} " ></script>
     <script src="{{ url_for('static', filename='js/stats.js')|version }}"></script>
@@ -62,6 +132,8 @@
 
 </head>
 <body id="app" >
+    <div id="boot-loader" aria-hidden="true"><div class="boot-spinner"></div><span id="boot-loader-text"></span></div>
+    <input type="file" ref="brandLogoInput" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" style="display:none" @change="on_brand_logo_selected">
     <title v-if="localeData.app_title">[[ localeData.app_title ]] {{ settings.mail_domain }}</title>
     <title v-else>[[ fallbackLocaleData.app_title ]] {{ settings.mail_domain }}</title>
 
@@ -77,7 +149,9 @@
         {% block login %}{% endblock %}
 
         {% block content %}{% endblock %}
+    </div>
 
+    <div class="ui main fluid container" id="footer-wrapper">
         <div v-if="!loading" class="ui segment" id="footer">
 			<div>
 				<span v-if="localeData.footer.two" v-html="localeData.footer.two"></span>
@@ -88,11 +162,12 @@
 				{{ VERSION }}
 				<span v-if="localeData.footer.three" v-html="localeData.footer.three"></span>
 				<span v-else v-html="fallbackLocaleData.footer.three"></span>
+				<span id="update_available_placeholder"></span>
 				<br>
 				<span style="opacity:.5;" v-if="localeData.footer.one" v-html="localeData.footer.one"></span>
 				<span style="opacity:.5;" v-else v-html="fallbackLocaleData.footer.one"></span>
 			</div>
-            <a class= "donate_link" :title="localeData.donate_title" @click="showDonate()" class="item"><i :class="{ inverted: settings.dark }" class="big donate icon"></i>&nbsp;<span v-if="localeData.donate" v-html="localeData.donate"></span><span v-else v-html="fallbackLocaleData.donate"></span></a>
+            <a v-if="!donate_licensed" class= "donate_link" :title="localeData.donate_title" @click="showDonate()" class="item"><i :class="{ inverted: settings.dark }" class="big donate icon"></i>&nbsp;<span v-if="localeData.donate" v-html="localeData.donate"></span><span v-else v-html="fallbackLocaleData.donate"></span></a>
             <a target="_blank" href="https://github.com/drlight17">
 				<img class="developed_by" src="{{ url_for('static', filename='images/developed_by_drlight.png')|version }}" />
 			</a>
@@ -104,13 +179,14 @@
             <div class="ui segment">
                 <h3><i class="big donate icon"></i><span v-if="localeData.donate_message" v-html="localeData.donate_message"></span><span v-else v-html="fallbackLocaleData.donate_message"></span></h3>
                 <div class=donate_buttons>
-                    <button id="show_ton_to_clipboard_button" @click="show_ton()" class="ui button"><i class="coins large icon"></i><span v-if="localeData.donate_copy_ton_wallet">[[ localeData.donate_copy_ton_wallet ]]</span><span v-else>[[ fallbackLocaleData.donate_copy_ton_wallet ]]</span></button>
+                    <button id="show_ton_to_clipboard_button" @click="show_donation()" class="ui button"><i class="coins large icon"></i><span v-if="localeData.donate_copy">[[ localeData.donate_copy ]]</span><span v-else>[[ fallbackLocaleData.donate_copy ]]</span></button>
                     <div id="ton_address_placeholder" class="ui input left icon">
-                        <input  type="text" class="ui input" @click="copy_ton_to_clipboard()">
+                        <input  type="text" class="ui input" @click="copy_donation_to_clipboard()">
                         <i class="copy icon"></i>
                     </div>
                     <iframe 
-                        src="https://ghbtns.com/github-btn.html?user=drlight17&repo=mta-log-parser&type=star&count=true&size=large" frameborder="0"
+                        data-src="https://ghbtns.com/github-btn.html?user=drlight17&repo=mta-log-parser&type=star&count=true&size=large"
+                        frameborder="0"
                         scrolling="0"
                         width="125"
                         height="30"

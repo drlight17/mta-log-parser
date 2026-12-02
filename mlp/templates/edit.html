@@ -4,7 +4,14 @@
     <div class="top_title">
         <div class="logo">
             <div class="field wrapper">
-                <a href="#"><img width="60" src="{{ url_for('static', filename='images/logo.png')|version }}"></img></a>
+                <div class="brand-logo-wrap">
+                    <a href="#" @click.prevent="upload_brand_logo()" :title="localeData.user_settings ? localeData.user_settings.brand_logo_upload : ''"><img width="60" class="brand-logo" src="{{ brand_logo_url() }}"></a>
+                    {% if not brand_logo_uploaded() %}
+                    <span class="brand-logo-hint"><i class="search icon"></i></span>
+                    {% else %}
+                    <button class="ui mini circular icon button brand-logo-remove" @click.stop="remove_brand_logo()" :title="localeData.user_settings ? localeData.user_settings.brand_logo_remove : ''"><i class="times icon"></i></button>
+                    {% endif %}
+                </div>
             </div>
             <div class="field title">
                 <h1 v-if="localeData.app_title">[[ localeData.app_title ]] <span style="text-decoration:underline">{{ settings.mail_domain }}</span></h1>
@@ -18,7 +25,7 @@
         <div class="left menu" :class="{ inverted: settings.dark, ui: is_mobile }">
             <a :title="localeData.user_settings.current_user_title" class="item"><i class="user icon"></i>&nbsp;<span v-if="localeData.user_settings.current_user" v-html="localeData.user_settings.current_user"></span>
                 <span v-else v-html="fallbackLocaleData.user_settings.current_user"></span>&nbsp;
-                <b><u><span v-html="login"></span></u></b></a>
+                <b><u><span>[[ login ]]</span></u></b></a>
             {% if not settings.ldap_connect %}
             <a :title="localeData.user_settings.back_to_emails_title" @click="emails_back()" class="item"><i class="undo icon"></i>&nbsp;<span v-if="localeData.user_settings.back_to_emails" v-html="localeData.user_settings.back_to_emails"></span><span v-else v-html="fallbackLocaleData.user_settings.back_to_emails"></span></a>
             {% else %}
@@ -82,16 +89,16 @@
                     </div>
                     <div class="field">
                         <div class="ui input left icon">
-                            <input ref="password" v-if="localeData.register.password_ph" autocomplete="on" type="password" id="password" class="ui input" name="password" :placeholder="localeData.register.password_ph" :value="acc.password">
-                            <input ref="password" v-else autocomplete="on" type="password" class="ui input" name="password" :placeholder="fallbackLocaleData.register.password_ph" :value="acc.password">
-                            <i class="key icon"></i>
+                            <input ref="password" v-if="localeData.register.password_ph" autocomplete="on" :type="show_password ? 'text' : 'password'" id="password" class="ui input" name="password" :placeholder="localeData.register.password_ph" v-model="password">
+                            <input ref="password" v-else autocomplete="on" :type="show_password ? 'text' : 'password'" class="ui input" name="password" :placeholder="fallbackLocaleData.register.password_ph" v-model="password">
+                            <i class="eye icon link" :class="{ slash: show_password }" style="cursor: pointer;" @click="toggle_password('show_password')"></i>
                         </div>
                     </div>
                     <div class="field">
                         <div class="ui input left icon">
-                            <input ref="password2" v-if="localeData.register.password_again_ph" autocomplete="on" type="password" id="password2" class="ui input" name="password2" :placeholder="localeData.register.password_again_ph" :value="acc.password">
-                            <input ref="password2" v-else autocomplete="on" type="password" class="ui input" name="password2" :placeholder="fallbackLocaleData.register.password_again_ph" :value="acc.password">
-                            <i class="key icon"></i>
+                            <input ref="password2" v-if="localeData.register.password_again_ph" autocomplete="on" :type="show_password2 ? 'text' : 'password'" id="password2" class="ui input" name="password2" :placeholder="localeData.register.password_again_ph" v-model="password2">
+                            <input ref="password2" v-else autocomplete="on" :type="show_password2 ? 'text' : 'password'" class="ui input" name="password2" :placeholder="fallbackLocaleData.register.password_again_ph" v-model="password2">
+                            <i class="eye icon link" :class="{ slash: show_password2 }" style="cursor: pointer;" @click="toggle_password('show_password2')"></i>
                         </div>
                     </div>
                     <div class="field">

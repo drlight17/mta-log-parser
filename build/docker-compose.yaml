@@ -1,6 +1,4 @@
 # compose file for building image
-version: '3.9'
-
 services:
   mlp:
     container_name: mta-log-parser
@@ -14,7 +12,9 @@ services:
     volumes:
       - .:/app
       - /tmp:/tmp
+      - /etc/localtime:/etc/localtime:ro
       - ${MAIL_LOG_PATH}:${MAIL_LOG_PATH}
+      - ./brand:/app/mlp/static/images/brand
     depends_on:
       - rethinkdb
     networks:
@@ -29,6 +29,7 @@ services:
     restart: always
     volumes:
       - ./:/data
+      - /etc/localtime:/etc/localtime:ro
     networks:
       - internal
 

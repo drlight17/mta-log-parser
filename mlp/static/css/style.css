@@ -5,7 +5,19 @@
 
 #app {
     margin-right: initial!important;
-    height: max-content!important;
+    height: auto!important;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+#main-wrapper {
+    flex: 1 0 auto;
+}
+
+#footer-wrapper {
+    flex: 0 0 auto;
+    width: 100%;
 }
 
 /*dark skin*/
@@ -175,6 +187,15 @@
     color: white;
 }
 
+#app.dark select.ui.selection.dropdown {
+    color-scheme: dark;
+}
+
+#app.dark select.ui.selection.dropdown option {
+    background-color: #1b1c1d;
+    color: white;
+}
+
 /*#app.dark #emails-list > thead {
     background: inherit!important;
 }*/
@@ -270,15 +291,20 @@ summary {
 
 /*logo*/
 #main-wrapper {
+    position: relative;
     display: flex;
     width: 100%;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     flex-direction: column;
 }
+
 .logo img {
-    width: 100px;
-    height: 60px;
+    max-width: 100px;
+    max-height: 60px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
 }
 .api_error_container {
     width: 100%;
@@ -308,7 +334,8 @@ summary {
     margin-top: 5vh;
 }
 .logo img {
-    box-shadow: 3px 3px 3px 0 rgba(34,36,38,.15);
+    /*box-shadow: 3px 3px 3px 0 rgba(34,36,38,.15);*/
+    filter: drop-shadow(3px 3px 3px rgba(34, 36, 30, .15));
     /*background: white;*/
 }
 .title {
@@ -385,14 +412,14 @@ summary {
   table-layout: fixed;
 }
 
-.emails-list:not(.resizable) #timestamp, .emails-list:not(.resizable) #queue_id, .emails-list:not(.resizable) #first_attempt, .emails-list:not(.resizable) #last_attempt {
+.emails-list:not(.resizable) #timestamp, .emails-list:not(.resizable) #id, .emails-list:not(.resizable) #queue_id, .emails-list:not(.resizable) #first_attempt, .emails-list:not(.resizable) #last_attempt, .emails-list:not(.resizable) #client, .emails-list:not(.resizable) #relay {
     width: 8%;
 }
 .emails-list:not(.resizable) #status, .emails-list:not(.resizable) #size {
-    width: 9%;
+    width: 8%;
 }
 .emails-list:not(.resizable) #subject {
-    width: 25%;
+    width: 18%;
 }
 
 
@@ -481,7 +508,45 @@ summary {
 /*change notification z-index and fix of notie blurring when modal blur is on in firefox*/
 .notie-alert {
     z-index: 1002!important;
+}
+
+/* keep every notie type (alerts, select/confirm/input dialogs) crisp above blurred modals */
+.notie-container {
+    z-index: 1002!important;
     filter: initial!important;
+}
+
+#notie-overlay {
+    z-index: 1001!important;
+    filter: initial!important;
+}
+
+#app.blur-enabled.notie-dialog-open > :not(.notie-container):not(#notie-overlay):not(.dimmer):not(.popup) {
+    filter: blur(5px) grayscale(.7);
+    transition: .8s filter ease;
+}
+
+#app.blur-enabled #notie-overlay {
+    -webkit-backdrop-filter: blur(5px) grayscale(.7);
+    backdrop-filter: blur(5px) grayscale(.7);
+}
+
+#app.dark #notie-overlay {
+    background-color: rgba(27, 28, 29, .75)!important;
+}
+
+#app.dark .notie-container > .notie-textbox {
+    background-color: #1b1c1d!important;
+    color: white;
+}
+
+#app.dark .notie-container .notie-input-field {
+    background-color: #2b2c2d;
+    color: white;
+}
+
+#app.dark .notie-container .notie-background-neutral {
+    background-color: #545454;
 }
 
 /*fix sematicui paddings
@@ -633,6 +698,21 @@ summary {
     width: 100%;
 }
 
+.columns-hidden-indicator {
+    cursor: help!important;
+}
+
+.parse-countdown {
+    opacity: .7;
+    font-variant-numeric: tabular-nums;
+}
+
+@media only screen and (min-width: 768px) and (max-width: 1069px) {
+    #filters-wrapper > div.seven.wide.column {
+        width: 100%!important;
+    }
+}
+
 @media only screen and (min-width: 768px) and (max-width: 963px) {
     #filters-wrapper > div.five.wide.column {
         width: 55%!important;
@@ -730,7 +810,8 @@ button:not(.navi), #footer {
     .filter_linked span {
         display: flex;
         flex-direction: column;
-        max-width: fit-content;
+        width: fit-content;
+        max-width: 100%;
     }
     /*.filter_linked span span {
         padding-bottom: 3px;
@@ -752,6 +833,9 @@ button:not(.navi), #footer {
   --bg-h: 1px;
     background: linear-gradient(0deg, black, black) no-repeat left bottom / 6px var(--bg-h);
   transition: background-size .2s;
+  cursor: pointer;
+  align-self: flex-start;
+  max-width: 100%;
 }
 
 .filter_linked span/*:not(.multiple)*/:where(:hover, :focus-visible) {
@@ -799,6 +883,46 @@ td.multiple_mailtos, #mail_to_details {
     /*display: list-item;*/
     overflow-y: auto!important;
 
+}
+
+#email-metadata .recipient-status-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 30vh;
+    overflow-y: auto;
+    padding-right: .25em;
+}
+
+#email-metadata .recipient-status {
+    padding: .25em 0;
+    border-bottom: 1px solid rgba(34,36,38,.1);
+}
+
+#email-metadata .recipient-status:last-child {
+    border-bottom: none;
+}
+
+#email-metadata .recipient-status-recipient {
+    margin-bottom: .15em;
+}
+
+#email-metadata .recipient-status-index {
+    margin-right: .25em;
+}
+
+#email-metadata .recipient-status-mailto {
+    font-weight: 600;
+}
+
+#email-metadata .recipient-status-message {
+    display: block;
+    margin-top: .15em;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+#app.dark #email-metadata .recipient-status {
+    border-bottom-color: rgba(255,255,255,.1);
 }
 
 #emails-list td.multiple_with_aliases.multiple_mailtos {
@@ -986,6 +1110,14 @@ i.close.large.icon.link {
     /*background-color:rgba(0,0,0,.9);*/
 }
 
+#app.dark #columns-context-menu,
+#app.dark #columns-context-menu .menu-item,
+#app.dark #columns-context-menu .menu-item-nonhover,
+#app.dark #columns-context-menu .menu-item i.icon,
+#app.dark #columns-context-menu .close.icon {
+    color: #fff!important;
+}
+
 #app.dark .contextMenu hr {
     border: 1px solid rgb(255 255 255 / 22%);
 }
@@ -1019,6 +1151,11 @@ div.ui.menu.item.contextMenu.animate {
     max-height: 30vh;
     overflow-y: auto;
     overflow-x: hidden;
+}
+
+#columns-context-menu {
+    position: fixed!important;
+    z-index: 1000;
 }
 
 .menu-item {
@@ -1076,4 +1213,402 @@ div.ui.menu.item.contextMenu.animate {
 
 #user-settings-wrapper div.ui.toggle.checkbox {
     margin-right: 2em;
+}
+
+/* shared clear buttons for text and date filter inputs */
+.ui.input.has-clear > input {
+    padding-right: 2.4em;
+}
+.ui.input > i.clear-input,
+.date-filter-wrapper > i.clear-input {
+    position: absolute!important;
+    top: 50%!important;
+    right: .65em!important;
+    left: auto!important;
+    bottom: auto!important;
+    transform: translateY(-50%);
+    width: 1.5em!important;
+    height: 1.5em!important;
+    line-height: 1.5em;
+    margin: 0!important;
+    padding: 0!important;
+    border-radius: 50%!important;
+    background: transparent!important;
+    color: rgba(0, 0, 0, .6);
+    cursor: pointer;
+    pointer-events: auto!important;
+    opacity: .6!important;
+    transition: opacity .15s ease-in-out;
+    z-index: 2;
+}
+.ui.input > i.clear-input:hover,
+.date-filter-wrapper > i.clear-input:hover {
+    opacity: 1!important;
+}
+#app.dark .ui.input > i.clear-input,
+#app.dark .date-filter-wrapper > i.clear-input {
+    color: rgba(255, 255, 255, .75);
+}
+
+/* calendar inputs wrapper */
+.date-filter-wrapper {
+    position: relative;
+    width: 100%;
+}
+.date-filter-wrapper > .ui.calendar,
+.date-filter-wrapper .ui.input {
+    width: 100%;
+}
+
+/* user settings modal layout */
+#user-settings-wrapper .ui.form .field {
+    margin-bottom: 1em;
+}
+#user-settings-wrapper .ui.grid .column .field:last-child {
+    margin-bottom: 0;
+}
+#user-settings-wrapper div.ui.toggle.checkbox {
+    margin-right: 0;
+}
+#user-settings-wrapper .ui.divider {
+    margin: 1em 0;
+}
+#user-settings-wrapper #savesettings {
+    margin-top: .5em;
+}
+
+/* brand logo upload controls */
+.brand-logo-wrap {
+    position: relative;
+    display: inline-block;
+}
+.brand-logo-wrap .brand-logo {
+    cursor: pointer;
+}
+.brand-logo-hint i.icon {
+    display: flex!important;
+    align-items: center;
+    justify-content: center;
+    width: 1em!important;
+    height: 1em!important;
+    padding: 0!important;
+    margin: 0!important;
+    line-height: 1!important;
+}
+.brand-logo-hint {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    width: 1.8em;
+    height: 1.8em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .55);
+    color: #fff;
+    opacity: 0!important;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .15s ease-in-out;
+    z-index: 2;
+}
+.brand-logo-wrap:hover .brand-logo-hint,
+.brand-logo-wrap:focus-within .brand-logo-hint {
+    opacity: 1!important;
+    visibility: visible;
+}
+.brand-logo-remove {
+    position: absolute!important;
+    top: -8px;
+    right: -8px;
+    width: 1.8em!important;
+    height: 1.8em!important;
+    min-width: 0!important;
+    padding: 0!important;
+    border-radius: 50%!important;
+    display: flex!important;
+    align-items: center;
+    justify-content: center;
+    line-height: 1!important;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .15s ease-in-out;
+    z-index: 3;
+}
+.brand-logo-wrap:hover .brand-logo-remove,
+.brand-logo-wrap:focus-within .brand-logo-remove {
+    opacity: 1;
+    pointer-events: auto;
+}
+.brand-logo-remove i.icon {
+    display: flex!important;
+    align-items: center;
+    justify-content: center;
+    width: 2em!important;
+    height: 1em!important;
+    padding: 0!important;
+    line-height: 1!important;
+    margin: 0!important;
+}
+@media (hover: none) {
+    .brand-logo-remove {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+/* multiple text filters */
+.text-filters {
+    margin-top: .75em;
+}
+.text-filter-row {
+    display: flex;
+    gap: .5em;
+    align-items: center;
+    margin-bottom: 1em;
+    flex-wrap: wrap;
+}
+.text-filter-row .field {
+    margin-bottom: 0!important;
+}
+.text-filter-row > * {
+    align-self: center;
+}
+.text-filter-row .ui.input,
+.text-filter-row .ui.selection.dropdown,
+.text-filter-row .ui.button {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+.text-filter-equal {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2em;
+    flex: 0 0 auto;
+    opacity: .7;
+    transition: all .15s ease-in-out;
+    cursor: pointer;
+}
+.text-filter-equal:hover {
+    opacity: 1;
+}
+.text-filter-row .text-filter-value {
+    flex: 8 1 0;
+    min-width: 0;
+}
+.text-filter-row .text-filter-value .ui.input {
+    width: 100%;
+}
+.text-filter-row .text-filter-by {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+}
+.text-filter-row .text-filter-field-wrap {
+    flex: 4 1 0;
+    min-width: 10em;
+}
+.text-filter-row .text-filter-field {
+    width: 100%;
+}
+.text-filter-remove {
+    flex: 0 0 auto;
+    max-width: fit-content;
+}
+.text-filter-row select.ui.selection.dropdown.text-filter-mode {
+    width: 6em;
+    min-width: 6em;
+    flex: 0 0 auto;
+}
+.text-filter-enabled {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    margin-top: 0!important;
+}
+.text-filter-enabled label {
+    padding-left: 3.6rem;
+}
+.text-filter-disabled > *:not(.text-filter-enabled) {
+    opacity: .5;
+    pointer-events: none;
+}
+.text-filter-controls {
+    display: flex;
+    gap: .5em;
+    align-items: center;
+}
+@media only screen and (max-width: 767px) {
+    .text-filter-row {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    .text-filter-row .text-filter-value,
+    .text-filter-row .text-filter-field-wrap {
+        flex-basis: 100%;
+    }
+    .text-filter-row .ui.selection.dropdown {
+        max-width: 100%;
+    }
+    .text-filter-row .text-filter-field {
+        min-width: 0;
+    }
+    .text-filter-remove {
+        max-width: 100%;
+    }
+    .text-filter-controls {
+        justify-content: center;
+    }
+}
+
+#filters-wrapper {
+    align-items: center;
+}
+#filters-wrapper .four.fields {
+    align-items: center;
+}
+#touch-select-backdrop {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10000;
+    background: transparent;
+}
+
+#touch-select-menu {
+    position: fixed;
+    z-index: 10001;
+    min-width: 120px;
+    max-height: 60vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: .25em 0;
+    background: #fff;
+    color: #000;
+    border: 1px solid rgba(34, 36, 38, .15);
+    border-radius: .28571429rem;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .2);
+}
+
+#touch-select-menu .item {
+    display: flex;
+    align-items: center;
+    min-height: 2.2em;
+    padding: .6em .8em;
+    white-space: normal;
+    word-break: break-word;
+    cursor: pointer;
+}
+
+#touch-select-menu .item.selected {
+    font-weight: 600;
+    background: rgba(0, 0, 0, .08);
+}
+
+#touch-select-menu .item.disabled {
+    opacity: .5;
+}
+
+#app.dark #touch-select-menu {
+    background: #1b1c1d;
+    color: #fff;
+    border-color: rgba(255, 255, 255, .15);
+}
+
+#app.dark #touch-select-menu .item.selected {
+    background: rgba(255, 255, 255, .12);
+}
+
+/* Native selects must stay tappable: Semantic UI disables user selection on .ui.dropdown,
+   which prevents the native picker from opening on narrow/touch layouts. */
+#filter-email {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+#filter-email .text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#filter-email > .icon {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+}
+
+#filter-email.active .menu {
+    display: block;
+}
+
+#filter-email .menu {
+    width: fit-content;
+    max-width: 100vw;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+#filter-email .menu .item {
+    display: flex;
+    align-items: center;
+    gap: .5em;
+    white-space: normal;
+    word-break: break-word;
+}
+
+#filter-email .menu .item .ui.toggle.checkbox {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+#filter-email .menu .item .ui.toggle.checkbox label {
+    min-height: 1.5rem;
+    padding-left: 3.5rem;
+}
+
+#filter-email > div > div > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#app.dark #filter-email {
+    background-color: #696969;
+    color: white;
+    padding-left: .4em !important;
+}
+
+#app.dark #filter-email .menu {
+    background: #1b1c1d;
+    border-color: rgba(255, 255, 255, .15);
+}
+
+#app.dark #filter-email .menu .item {
+    color: white;
+}
+
+#app select.ui.selection.dropdown {
+    -webkit-appearance: menulist;
+    appearance: auto;
+    -webkit-user-select: auto!important;
+    -moz-user-select: auto!important;
+    -ms-user-select: auto!important;
+    user-select: auto!important;
+    touch-action: manipulation;
+}
+
+#filters-wrapper .text-filters .text-filter-row > select {
+	text-align: center;
 }

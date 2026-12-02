@@ -11,36 +11,95 @@ Copyright::
     |        Core Developer(s):                         |
     |                                                   |
     |          (+)  Chris (@someguy123) [Privex]        |
+    |          (+)  Yuri Samoilov (@drlight17)          |
     |                                                   |
     +===================================================+
 
 """
-import json
+import asyncio
 import logging
-import rethinkdb.ast
+import os
+import re
+import time
 import rethinkdb.query
 
-from typing import Tuple, List, Union
+from typing import Tuple, List
 
-from privex.helpers import empty
-from quart import request
-# from quart.exceptions import BadRequest
-from werkzeug.exceptions import BadRequest
 from rethinkdb import RethinkDB
 from rethinkdb.ast import DB
 from rethinkdb.net import DefaultConnection
 
 from mlp import settings
-from privex.loghelper import LogHelper
 
 from mlp.settings import AppError, DEFAULT_ERR, ERRORS
 
-_lh = LogHelper('mlp')
-_lh.add_console_handler(level=logging.INFO)
+_mlp_logger = logging.getLogger('mlp')
+if not _mlp_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter('%(asctime)s %(name)-12s %(levelname)-8s %(message)s'))
+    _handler.setLevel(logging.INFO)
+    _mlp_logger.addHandler(_handler)
+    _mlp_logger.setLevel(logging.INFO)
+    _mlp_logger.propagate = False
 
 log = logging.getLogger(__name__)
 
 __STORE = {}
+
+
+def compile_env_regex(env_name: str, default_pattern: str) -> re.Pattern:
+    """
+    Compile a parser regex, using the ``env_name`` environment variable when it is set.
+
+    This allows operators to override the built-in parser expressions from ``.env`` without
+    editing the source. An invalid expression stops the process instead of silently
+    falling back to the default and mis-parsing logs.
+    """
+    raw = os.getenv(env_name, '').strip()
+    if not raw:
+        return re.compile(default_pattern)
+    try:
+        return re.compile(raw)
+    except re.error as exc:
+        log.error('Invalid regular expression in %s: %s', env_name, exc)
+        raise SystemExit(1)
+
+
+async def wait_for_rethink(timeout: int = 120, interval: int = 2) -> bool:
+    """
+    Wait until RethinkDB is reachable and the existing sent_mail table has an available
+    primary replica. This prevents startup races when the parser runs before RethinkDB
+    has finished recovering its data.
+    """
+    deadline = time.monotonic() + timeout
+    r = RethinkDB()
+    r.set_loop_type('asyncio')
+    attempt = 0
+
+    while time.monotonic() < deadline:
+        conn = None
+        try:
+            conn = await r.connect(settings.rethink_host, settings.rethink_port, timeout=5)
+            dbs = await r.db_list().run(conn, array_limit=settings.rethink_arr_limit)
+            if settings.rethink_db in dbs:
+                tables = await r.db(settings.rethink_db).table_list().run(conn, array_limit=settings.rethink_arr_limit)
+                if 'sent_mail' in tables:
+                    await r.db(settings.rethink_db).table('sent_mail').limit(1).count().run(
+                        conn, array_limit=settings.rethink_arr_limit
+                    )
+            return True
+        except Exception as exc:
+            attempt += 1
+            log.info('Waiting for RethinkDB to become ready (attempt %d): %s', attempt, exc)
+        finally:
+            if conn is not None:
+                try:
+                    await conn.close()
+                except Exception:
+                    pass
+        await asyncio.sleep(interval)
+
+    return False
 
 
 async def get_rethink() -> Tuple[DB, DefaultConnection, RethinkDB]:
@@ -63,7 +122,6 @@ async def get_rethink() -> Tuple[DB, DefaultConnection, RethinkDB]:
     
 
     # Setup RethinkDB connection
-    # log.debug('Initialising RethinkDB connector')
     r: rethinkdb.query = RethinkDB()
     r.set_loop_type('asyncio')
     conn = await r.connect(settings.rethink_host, settings.rethink_port)
@@ -87,10 +145,7 @@ async def get_rethink() -> Tuple[DB, DefaultConnection, RethinkDB]:
             if index not in idxs:
                 log.debug('Index %s on table %s did not exist. Creating.', index, t)
                 if index == 'status_code':
-                    # TODO need to test index creation
-                    await db.table(t).index_create(index,r.row['status']['code'], multi=True).run(conn, array_limit=settings.rethink_arr_limit)
-                #if index == 'lines':
-                #    await db.table(t).index_create(index, lambda row: row['lines'].map(lambda line: [line['message']]).reduce(lambda left, right: left.set_union(right)), multi=True).run(conn, array_limit=settings.rethink_arr_limit)
+                    await db.table(t).index_create(index, r.row['status']['code'], multi=True).run(conn, array_limit=settings.rethink_arr_limit)
                 else:
                     await db.table(t).index_create(index).run(conn, array_limit=settings.rethink_arr_limit)
 
@@ -98,53 +153,10 @@ async def get_rethink() -> Tuple[DB, DefaultConnection, RethinkDB]:
     return __STORE['rethink']
 
 
-async def extract_json(rq: request) -> Union[list, dict]:
-    """
-    Extract JSON formatted POST data from a Quart request.
-
-    **Example** (Dictionary JSON POST data)::
-
-        >>> async def my_view():
-        ...     data = extract_json(request)
-        ...     if not isinstance(data, dict):
-        ...         return jsonify(error=True, message=f"JSON POST data must be a dictionary (map/object)!"), 400
-        ...     first_name = data.get('first_name')
-        ...     last_name = data.get('last_name')
-
-    **Example** (List JSON POST data)::
-
-        >>> async def other_view():
-        ...     data = extract_json(request)
-        ...     if not isinstance(data, list):
-        ...         return jsonify(error=True, message=f"JSON POST data must be a list (array)!"), 400
-        ...     for name in data:
-
-    """
-    try:
-        data = await rq.get_json(force=True)
-        return data
-    except (json.decoder.JSONDecodeError, BadRequest) as e:
-        log.debug('get_json failed, falling back to extracting from form keys')
-        data = list(rq.form.keys())
-        if len(data) >= 1:
-            return json.loads(data[0])
-        raise e
-
-
 def get_accepts(headers) -> List[str]:
     lower_headers = {k.lower(): v for k, v in headers.items()}
     accepts = lower_headers.get('accept', 'application/json').split(',')
     return [a.split(';')[0] for a in accepts]
-
-
-async def filter_methods(data: list):
-    methods = {}
-    for d in data:
-        m = d['method']
-        if m not in methods:
-            methods[m] = []
-        methods[m].append(d)
-    return methods
 
 
 def _get_error(code: str, fallback: str = 'UNKNOWN_ERROR') -> AppError:
@@ -165,9 +177,7 @@ def _get_error(code: str, fallback: str = 'UNKNOWN_ERROR') -> AppError:
     :param str fallback:  The error code to attempt to fallback to, if ``code`` wasn't found.
     :return AppError err: An instance of an error in :class:`.AppError` form.
     """
-    e = ERRORS.get(code, ERRORS.get(fallback))
-    if empty(e, True, True): return DEFAULT_ERR
-    return e
+    return ERRORS.get(code) or ERRORS.get(fallback) or DEFAULT_ERR
 
 
 def add_app_error(code: str, msg: str, status: int = 500) -> AppError:

@@ -218,7 +218,6 @@
                                         },
                                         /*generateLabels: (chart) => {
                                             const datasets = chart.data.datasets;
-                                            //console.log(chart.data.labels_orig);
 
                                             //labels.push(this.$parent.status_localize(item,1))
 
@@ -753,7 +752,8 @@
             },
             // function to fetch data for charts and save cache to cookies
             async call_stats_data(chart_type){
-               
+                let url_upd, response;
+
                 if (chart_type == 'overall_pie') {
                     var url = base_url3, queries = 0;
                     url += (queries === 0) ? '?' : '&';
@@ -779,49 +779,16 @@
 
 
                 } else if (chart_type == 'filtered_pie') {
-                    var url = base_url, queries = 0;
-                    url += '?';
-                    var element_status = '';
+                    var url = base_url3 + '?filtered_statuses&';
 
-                    // add filter equal flag
                     if (this.$parent.search.length > 0) {
                         url += `equal=${this.$parent.isEqual}&`;
-                        queries += 1;
                     }
-
                     for (var f in this.$parent.email_filter) {
-                        if (f != 'status.code') {
-                            url += `${f}=${this.$parent.email_filter[f]}&`;
-                            queries += 1;
-                            
-                        } else {
-                            element_status = this.$parent.email_filter[f];
-                        }
+                        url += `${f}=${encodeURIComponent(this.$parent.email_filter[f])}&`;
                     }
-                    url += (queries === 0) ? '&' : '';
 
-                    if (element_status != '') {
-                        url_upd = url+`status.code=`+element_status;
-                        url_upd += `&page=${this.$parent.page}&limit=${this.$parent.settings.page_limit}`;
-                        response = await this.fetch_stats_data(url_upd,chart_type,element_status);
-                    } else {
-                        // check for statuses in current fetched emails table
-                        var statuses = [];
-                        for (let i = 0; i < this.$parent.emails.length; i++) {
-                             if (statuses.indexOf(this.$parent.emails[i].status.code) === -1) {
-                                statuses.push(this.$parent.emails[i].status.code)
-                             }
-                        }
-                        if (statuses.length < 1) {
-                            response = 0;
-                        } else {
-                            for (const element of statuses) {
-                            url_upd = url+`status.code=`+element;
-                            url_upd += `&page=${this.$parent.page}&limit=${this.$parent.settings.page_limit}`;
-                            response = await this.fetch_stats_data(url_upd,chart_type,element);
-                            }
-                        }
-                    }
+                    response = await this.fetch_stats_data(url, chart_type, null);
                     // store to cookie with expiration after hour
                     if (response == 0) {
                         return 0;
@@ -846,7 +813,7 @@
                     }
 
                     for (var f in this.$parent.email_filter) {
-                        url += `${f}=${this.$parent.email_filter[f]}&`;
+                        url += `${f}=${encodeURIComponent(this.$parent.email_filter[f])}&`;
                         queries += 1;
                     }
                     if (typeof(stats_app.$parent.getCookie(chart_type+"_excluded")) !== 'undefined') {
@@ -878,7 +845,7 @@
                     }
                     
                     for (var f in this.$parent.email_filter) {
-                        url += `${f}=${this.$parent.email_filter[f]}&`;
+                        url += `${f}=${encodeURIComponent(this.$parent.email_filter[f])}&`;
                         queries += 1;
                     }
 
@@ -912,7 +879,14 @@
                         this.array_overall[element] = res[element];
                     }
                     if (chart_type == 'filtered_pie') {
-                        this.array_filtered[element] = res['count'];
+                        this.array_filtered = {
+                            sent: res['sent'] || 0,
+                            deferred: res['deferred'] || 0,
+                            reject: res['reject'] || 0,
+                            bounced: res['bounced'] || 0,
+                            unknown: res['unknown'] || 0,
+                            multiple: res['multiple'] || 0
+                        };
                     }
                     if (chart_type == 'filtered_top_senders') {
                         this.array_filtered_top_senders = res;
@@ -931,11 +905,11 @@
                 });
             },
             force_refresh: function (event) {
-
+                var chart_type;
                 if (event.target) {
 
                     chart_type = event.target.classList[0];
-                    
+
                      // show rotation animation
                     $('.'+chart_type).addClass('rotate');
                     setTimeout(() =>  $('.'+chart_type).removeClass('rotate'), 1000);
@@ -989,7 +963,6 @@
                 if (this.$parent.filters_changed) {
                     this.$nextTick(function () {
                         if (chart_type != 'overall_pie') {
-                            //console.log("Filter values were changed. Clear filtered stats cookies and recache.");
                             this.force_refresh(chart_type);
                         }
 
@@ -1024,10 +997,8 @@
                 if (typeof(stats_app.$parent.getCookie(chart_type+"_excluded")) !== 'undefined') {
                     //var cookie = stats_app.$parent.getCookie(chart_type+"_excluded").replace(/["']/g, "");
                     var cookie = JSON.parse(stats_app.$parent.getCookie(chart_type+"_excluded"));
-                    //console.log(cookie)
                     //var excluded = cookie.split(',');
                     //var excluded = cookie
-                    //console.log(excluded);
                     return cookie;
                 }
             },
@@ -1057,6 +1028,21 @@
             
             // save stats_app for further usage
             stats_app = this;
+
+            // close chart context menus like the columns menu
+            $(window).on('scroll', function() {
+                $('.contextMenu').removeClass('animate').empty();
+            });
+            $(document).on('click', function(e) {
+                if (!$(e.target).closest('.contextMenu').length) {
+                    $('.contextMenu').removeClass('animate').empty();
+                }
+            });
+            $(document).on('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    $('.contextMenu').removeClass('animate').empty();
+                }
+            });
             // set stats hidden by default if not saved
             if (localStorage.getItem("hidden_stats") === null) {
                 $('#charts-wrapper').hide();

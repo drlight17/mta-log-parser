@@ -1,16 +1,77 @@
-Unreleased VER.
-- replace momentjs wih day.js or luxone(?)
-- make mailcow PR to integrate into
-- remove python privex helpers code (?)
-- save settings into cookies (for firefox private window mainly) + accept cookies modal (?)
-- fix dropdown update if use fomantic ui div based dropdown
-- upgrade procedure from GUI (?) if decided to do so use [this manual](https://stackoverflow.com/questions/32163955/how-to-run-shell-script-on-host-from-docker-container/63719458#63719458)
-- minify
-- add multiple simultanious text filters (with and/or concatenator)
-- MS Exchange multiple mail_to processing
-- [fix of non-dockerizeed deploy issue](https://github.com/drlight17/mta-log-parser/issues/10)
-- provide variables in .env for user defined parser regexps override
-- parse log file from the new lines since last parsing
+Ver. 2.0.0
+- ~~BUG: restore the localized loading label alongside the single boot spinner~~
+- ~~BUG: use one persistent boot spinner with an opaque theme-aware overlay, a short hide debounce and ease-in-out fade transitions, preventing mismatched loading circles and unstyled footer flashes~~
+- ~~BUG: apply the configured background blur to Notie dialogs such as export, matching the other GUI modals~~
+- ~~BUG: keep every notie alert and dialog (including export) crisp above blurred modals and theme notie overlays/inputs for dark mode~~
+- ~~BUG: stop treating expected static-file and unknown-URL 404 responses as warning-level errors with tracebacks~~
+- ~~BUG: return 401 from /api/auth, force logout with stale storage cleanup on auth failures, and recover from corrupt locale cache without reload loops~~
+- ~~NEW: allow selecting multiple statuses in the status filter dropdown and mark clicked status metadata values; backend accepts comma-separated status_codes~~
+- ~~NEW: upgrade.sh downloads example.env from the latest GitHub tag, merges the existing .env with it while preserving configured values, backs up the old file, and adds new settings~~
+- ~~BUG: apply LOG_TIMEZONE to naive log timestamps, keep explicit GMT/UTC lines in UTC, and export TZ so tzlocal no longer warns about missing timezone configuration~~
+- ~~BUG: keep the remembered parse position unchanged when message preparation fails so those lines are retried~~
+- ~~BUG: drain rotated logs from their last remembered offset before the current file, with a pending-file queue, inode/content matching, gzip and copytruncate support, so no lines are lost during rotation~~
+- ~~NEW: optionally remember the log byte position between parser runs with PARSE_REMEMBER_POSITION (default false), parsing only new lines and logging resume/save actions~~
+- ~~BUG: derive multi-recipient lists from unique per-recipient statuses so aliased retries and first-recipient lines no longer create duplicate or missing entries; capture Exim routing-defer recipients for current per-recipient statuses~~
+- ~~BUG: render each per-recipient detailed status with the same numbered recipient, status-code and status-message layout as single-status messages~~
+- ~~BUG: in narrow view make clickable metadata values content-sized so table rows and the mail modal stay accessible, and replace broken native touch select pickers with an in-page dropdown menu~~
+- ~~NEW: move the "Show logs for" period control into the date filter column and the "Save filters" switch into the filter apply column, preserving their immediate persistence and date-filter behavior and dark-mode inversion~~
+- ~~NEW: apply text filter changes immediately when switching AND/OR mode or removing a filter~~
+- ~~BUG: key text filter rows by identity so removing one filter no longer hides or removes the filters below it~~
+- ~~NEW: clicking email metadata values updates the main search when the main search is empty, its search_by is empty or matches, otherwise reuses or creates the matching additional text filter~~
+- ~~BUG: fix resizable columns by rebuilding the table colgroup before initializing the resize plugin, resetting stale grips/timers, and reinitializing after table or modal page changes~~
+- ~~NEW: add an enabled toggle to every extra text filter; disabled filters remain visible but are skipped in queries and cannot be edited except through the toggle, toggling applies the query immediately, the enabled state is kept in shared links, and the toggle has no visible label to save row space~~
+- ~~NEW: show per-recipient detailed status as a numbered scrollable list in the mail modal for multiple-recipient messages, with a clickable status code for each recipient~~
+- ~~NEW: show a dedicated hidden-columns tooltip when columns are hidden only by EXCLUDE_GUI_COLUMNS, pointing to the tips/.env variable~~
+- ~~BUG: stop recipient aliases from leaking to later recipients in multi-recipient queues; each alias popup stays with its own recipient~~
+- ~~NEW: make mail metadata modal values clickable filter links matching the emails table actions, with a pointer cursor, clickable alias popups and left-aligned modal popups; underline only the link text~~
+- ~~NEW: keep mail modal next/previous and first/last navigation moving across table pages, opening the corresponding first/last message~~
+- ~~NEW: default new text filters and unspecified filter modes to AND matching~~
+- ~~NEW: animate adding/removing text filter rows with the same fade-down transition as the stats charts~~
+- ~~BUG: use play for paused autorefresh and pause for active autorefresh; hide the next-parse countdown and stop parse-status polling while autorefresh is paused~~
+- ~~BUG: keep filter dropdowns usable and the remove-filter button within the viewport in narrow GUI layouts~~
+- ~~BUG: include the first text filter in AND/OR combinations; localize AND/OR labels~~
+- ~~NEW: cap text filters at 5 total, give each row its own `=`/`!=` toggle, and match the first filter layout~~
+- ~~NEW: multiple simultaneous text filters with AND/OR matching, Roundcube Sieve-style~~
+- ~~BUG: close sender/recipient chart context menus on page scroll, outside click and Escape~~
+- ~~NEW: show `EXCLUDE_GUI_COLUMNS` in tips; skip the pulsing header indicator for env-forced hidden columns~~
+- ~~NEW: `EXCLUDE_GUI_COLUMNS` env to permanently hide selected GUI email columns (status/timestamp protected)~~
+- ~~BUG: defer queue inserts without a final status so multiple-recipient processing sees complete queue data~~
+- ~~BUG: unify text and date filter clear buttons (hover animation and color)~~
+- ~~BUG: do not block GUI animations for automatic parsing while refresh pause is enabled; still block on manual Parse now~~
+- ~~BUG: confirm before removing the custom brand logo~~
+- ~~BUG: mobile sticky-header toggle uses the current header height, respecting hidden/shown columns~~
+- ~~BUG: force favicon refresh after brand logo upload/removal~~
+- ~~NEW: custom brand logo via `BRAND_LOGO_PATH` and GUI upload/remove, with dynamic favicon and CSS-normalized sizing~~
+- ~~NEW: update the application logo and favicon to the v2 white transparent logo~~
+- ~~NEW: reorganize the user settings modal into a cleaner two-column layout~~
+- ~~NEW: remove `privex-helpers`/`privex-loghelper` dependencies and use local utility/logging implementations~~
+- ~~BUG: filtered status pie counts statuses across all pages without pagination or MAX_LIMIT influence~~
+- ~~BUG: force refresh statistic charts after parser completion when autorefresh is not paused~~
+- ~~BUG: load the GitHub stars button when the donate dialog opens automatically~~
+- ~~BUG: apply the UI blur setting when the donate dialog opens automatically~~
+- ~~NEW: export prompts for the current page or all filtered rows; Excel header styling and column widths follow the GUI (style-capable XLSX bundle)~~
+- ~~BUG: localize status values in the Excel export~~
+- ~~NEW: preserve colored status rows in Excel exports when colored rows are enabled~~
+- ~~BUG: format the parser loop start message like the Python backend logs~~
+- ~~NEW: countdown to the next parser start on the "Parse now" action; replaced the obsolete `#navi` refresh button with an autorefresh pause/resume toggle~~
+- ~~NEW: replace the GUI auto-refresh with backend parse status polling; the table is force-refreshed when parsing finishes and GUI actions are blocked while parsing~~
+- ~~BUG: re-show the emails table when results arrive after a "nothing found" state; refresh silently when rows are already visible~~
+- ~~NEW: parser loop runs inside the container every `PARSE_INTERVAL` minutes (default 1, 0 disables) instead of external cron; added a "Parse now" GUI action (disabled while parsing) and show the interval in tips~~
+- ~~BUG: wait for RethinkDB primary availability before parsing and use a single upsert to avoid startup save errors~~
+- ~~BUG: use the host timezone inside the containers so backend log timestamps match the host clock~~
+- ~~NEW: "Remember me" login option keeps the session until logout~~
+- ~~NEW: hide/show email table columns from a header right-click menu; the whole table header pulses when columns are hidden, and column resizing/Excel export respect visible columns~~
+- ~~NEW: status is always visible while queue_id can be hidden from the column menu~~
+- ~~NEW: Client and Relay columns in the email table, search-by dropdown, sorting and Excel export ([#30](https://github.com/drlight17/mta-log-parser/issues/30))~~
+- ~~BUG: parse postfix `NOQUEUE: reject` log lines ([#29](https://github.com/drlight17/mta-log-parser/issues/29))~~
+- ~~NEW: allow overriding built-in parser regular expressions from `.env` via `PARSER_*_REGEX` ([#25](https://github.com/drlight17/mta-log-parser/issues/25), [#28](https://github.com/drlight17/mta-log-parser/issues/28))~~
+- ~~BUG: accept a missing space after `Subject:` when parsing postfix subjects ([#25](https://github.com/drlight17/mta-log-parser/issues/25))~~
+- ~~BUG: robust postfix subject extraction and RFC 2047 decoding with rspamd-style same-charset word gluing, folded separators and truncated words ([#25](https://github.com/drlight17/mta-log-parser/issues/25), [#28](https://github.com/drlight17/mta-log-parser/issues/28))~~
+- ~~SECURITY: upgrade Werkzeug to 3.1.9 to fix `safe_join()` Windows device name handling (dependabot #10)~~
+- ~~SECURITY: hash web UI passwords and migrate legacy plaintext values on login~~
+- ~~SECURITY: restrict user management, harden LDAP auth and session cookies, enforce a strong `SECRET_KEY`~~
+- ~~BUG: parser/import, retry, lockfile, pagination and status handling fixes~~
+- ~~cleanup: remove dead code, debug output and unused imports~~
 
 Ver. 1.8.5
 - ~~BUG: dependabot security alert fix~~

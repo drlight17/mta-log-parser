@@ -7,64 +7,61 @@
                 </i>
             <span v-if="!$parent.loading" v-html="$parent.localeData.user_settings.user_settings_title"></span></h3>
 
-            <div class="ui form grid">
-                <div class="ui column wide">
-                    <div class="two fields">
+            <div class="ui form">
+                <div class="ui two column stackable grid">
+                    <div class="column">
                         <div class="field">
                             <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.current_lang"></label>
                             <select name="cur-lang" id="cur-lang" v-model="settings.locale" class="ui selection dropdown">
-                                <option v-for="(item, key) in $parent.locales" v-bind:value="key"> {{ item }}</option>
+                                <option v-for="(item, key) in $parent.locales" v-bind:value="key">{{ item }}</option>
                             </select>
-                            <p></p>
-                            <div class="ui field"><i class="list ol icon"/><label style="display:inline" v-if="!$parent.loading" v-html="$parent.localeData.user_settings.page_limit"></label> {{ settings.page_limit }}</div>
-                            <div class="ui input">
-                                <input v-model="settings.page_limit" type="range" step="5" min="5" max="300" class="ui input range">
-                            </div>
-                            <div style="display:none" id="default_period_div">
-                                <div v-if="!$parent.loading" :title="$parent.localeData.user_settings.show_last_min_title" class="ui field"><i class="clock icon"/><label style="display:inline" v-if="!$parent.loading" v-html="$parent.localeData.user_settings.show_last_min"></label> {{ settings.default_period_processed }} </div>
-                                <div class="ui input">
-                                    <input v-if="!$parent.loading" v-model="settings.default_period" type="range" step="5" min="5" :max="$parent.gui_max_log_period" :title="$parent.localeData.user_settings.show_last_min_title" class="ui input range">
-                                </div>
-                            </div>
-                            <div v-if="settings.refresh !== 0" class="ui field"><i class="sync icon"/><label style="display:inline" v-if="!$parent.loading" v-html="$parent.localeData.user_settings.refresh"></label> {{ settings.refresh }} <label style="display:inline" v-if="!$parent.loading" v-html="$parent.localeData.user_settings.refresh_end"></label></div>
-                            <div v-else class="ui field"><i class="sync icon"/><label style="display:inline" v-if="!$parent.loading" v-html="$parent.localeData.user_settings.no_refresh"></label></div>
-                            <div class="ui input">
-                                <input v-model="settings.refresh" type="range" step="1" min="0" max="60" class="ui input range" placeholder="Amount of seconds">
-                            </div>
                         </div>
                         <div class="field">
-                            <div class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.dark" type="checkbox" :title="$parent.localeData.user_settings.dark_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.dark"></label>
-                            </div>                        
-                            <div class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.blurring" type="checkbox" :title="$parent.localeData.user_settings.blur_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.blur"></label>
-                            </div>
-                            <div class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.sticky" type="checkbox" :title="$parent.localeData.user_settings.sticky_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.sticky"></label>
-                            </div>
-                            <!--<div id="marquee_sw" class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.marquee" type="checkbox" :title="$parent.localeData.user_settings.marquee_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.marquee"></label>
-                            </div>-->
-                            <div class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.colored" type="checkbox" :title="$parent.localeData.user_settings.colored_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.colored"></label>
-                            </div>
-                            <div class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.resizable" type="checkbox" :title="$parent.localeData.user_settings.resizable_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.resizable"></label>
-                            </div>
-                            <div class="ui toggle checkbox">
-                              <input v-if="!$parent.loading" v-model="settings.filters" type="checkbox" :title="$parent.localeData.user_settings.save_and_load_title" >
-                              <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.save_and_load"></label>
-                            </div>
-                        </div>        
+                            <label v-if="!$parent.loading"><i class="list ol icon"></i><span v-html="$parent.localeData.user_settings.page_limit"></span>: <strong>{{ settings.page_limit }}</strong></label>
+                            <input v-model="settings.page_limit" type="range" step="5" min="5" max="300" class="ui input range">
+                        </div>
                     </div>
-                    <button id="savesettings" class="ui button primary" @click="saveSettings()" disabled><i class="save icon"></i><span v-if="!$parent.loading" v-html="$parent.localeData.user_settings.save_settings"></span></button>
+                    <div class="column">
+                        <div class="ui two column stackable grid">
+                            <div class="column">
+                                <div class="field">
+                                    <div class="ui toggle checkbox">
+                                      <input v-if="!$parent.loading" v-model="settings.dark" type="checkbox" :title="$parent.localeData.user_settings.dark_title">
+                                      <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.dark"></label>
+                                    </div>
+                                </div>
+                                <div class="field">
+                                    <div class="ui toggle checkbox">
+                                      <input v-if="!$parent.loading" v-model="settings.blurring" type="checkbox" :title="$parent.localeData.user_settings.blur_title">
+                                      <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.blur"></label>
+                                    </div>
+                                </div>
+                                <div class="field">
+                                    <div class="ui toggle checkbox">
+                                      <input v-if="!$parent.loading" v-model="settings.sticky" type="checkbox" :title="$parent.localeData.user_settings.sticky_title">
+                                      <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.sticky"></label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="column">
+                                <div class="field">
+                                    <div class="ui toggle checkbox">
+                                      <input v-if="!$parent.loading" v-model="settings.colored" type="checkbox" :title="$parent.localeData.user_settings.colored_title">
+                                      <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.colored"></label>
+                                    </div>
+                                </div>
+                                <div class="field">
+                                    <div class="ui toggle checkbox">
+                                      <input v-if="!$parent.loading" v-model="settings.resizable" type="checkbox" :title="$parent.localeData.user_settings.resizable_title">
+                                      <label v-if="!$parent.loading" v-html="$parent.localeData.user_settings.resizable"></label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
+                <div class="ui divider"></div>
+                <button id="savesettings" class="ui button primary" @click="saveSettings()" disabled><i class="save icon"></i><span v-if="!$parent.loading" v-html="$parent.localeData.user_settings.save_settings"></span></button>
             </div>
         </div>`,
         
@@ -76,7 +73,6 @@
                     page_limit: 50,
                     default_period: 30,
                     default_period_processed: '',
-                    refresh: 10,
                     sticky: true,
                     blurring: true,
                     dark: false,
@@ -150,18 +146,6 @@
                 this.settings.default_period_processed = this.$parent.ConvertSeconds(val*60,false);
                 $('#savesettings').prop('disabled', false);
             },
-            /*'settings.refresh': _.debounce(function(val) {
-                if (val < 10) {
-                    this.settings.refresh = 10;
-                    $('#savesettings').prop('disabled', true);
-                } else {
-                    this.settings.refresh = val;
-                    $('#savesettings').prop('disabled', false);
-                }
-            }, 400),*/
-            'settings.refresh': function(val) {
-                $('#savesettings').prop('disabled', false);
-            },
             'settings.colored': function(val) {
                 $('#savesettings').prop('disabled', false);
             },
@@ -206,7 +190,6 @@
             },
             clearFilters() {
                 this.$nextTick(function () {
-                    //console.log("Filters are cleared!");
                     window.localStorage.removeItem('saved_filters.search');
                     window.localStorage.removeItem('saved_filters.status_filter');
                     window.localStorage.removeItem('saved_filters.search_by');
@@ -221,11 +204,6 @@
                     s.page_limit = 50;
                 if ('page_limit' in window.localStorage)
                     s.page_limit = Number.parseInt(window.localStorage['page_limit']);
-
-                if (isNaN(s.refresh))
-                    s.refresh = 10;
-                if ('refresh' in window.localStorage)
-                    s.refresh = Number.parseInt(window.localStorage['refresh']);
 
                 if (isNaN(s.default_period))
                     s.default_period = 30;
@@ -280,15 +258,10 @@
                 window.localStorage.page_limit = this.settings.page_limit;
 
 
-                if (isNaN(this.settings.refresh)) { this.settings.refresh = 10; }
-                this.settings.refresh = Number.parseInt(this.settings.refresh);
-                window.localStorage.refresh = this.settings.refresh;
-
                 if (isNaN(this.settings.default_period)) { this.settings.default_period = 30; }
                 this.settings.default_period = Number.parseInt(this.settings.default_period);
                 window.localStorage.default_period = this.settings.default_period;
                 
-                //console.log(this.settings.locale);
                 window.localStorage.locale = this.settings.locale;
 
                 if (isNaN(this.settings.blurring)) { this.settings.blurring = true; }
