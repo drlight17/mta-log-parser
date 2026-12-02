@@ -65,8 +65,11 @@ cd "$DIR"
 
 [[ -f .env ]] && source .env || msg yellow " >> Warning: No .env file found."
 
-# Keep Python/tzlocal aligned with the log timezone (default UTC).
-export TZ="${LOG_TIMEZONE:-UTC}"
+# Keep Python/tzlocal aligned with the log timezone. When LOG_TIMEZONE is
+# unset, leave TZ alone so the container/host timezone (e.g. /etc/localtime) is used.
+if [[ -n "${LOG_TIMEZONE:-}" ]]; then
+    export TZ="${LOG_TIMEZONE}"
+fi
 
 # Parser loop interval in minutes (0 disables the automatic parser loop)
 : ${PARSE_INTERVAL='1'}

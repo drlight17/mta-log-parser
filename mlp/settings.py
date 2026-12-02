@@ -17,8 +17,10 @@ Copyright::
 
 """
 from collections import namedtuple
+from datetime import datetime
 from typing import List, Dict
 
+import os
 import pytz
 import json
 
@@ -131,10 +133,100 @@ exclude_from_top_senders = env('EXCLUDE_FROM_TOP_SENDERS', '')
 # add exclude from top recipients
 exclude_from_top_recipients = env('EXCLUDE_FROM_TOP_RECIPIENTS', '')
 
-log_timezone = pytz.timezone(env('LOG_TIMEZONE', 'UTC'))
+def _timezone_from_localtime(roots):
+    """Find the zoneinfo name whose data matches /etc/localtime."""
+    try:
+        with open('/etc/localtime', 'rb') as fh:
+            localtime_data = fh.read()
+    except OSError:
+        return None
+
+    skip = {
+        'localtime', 'posixrules', 'Factory', 'zone.tab', 'zone1970.tab',
+        'iso3166.tab', 'leapseconds', 'tzdata.zi',
+    }
+    fallback = None
+    for root in roots:
+        if not path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            # posix/ and right/ hold alternative rule sets, not zone names
+            dirnames[:] = [d for d in dirnames if d not in ('posix', 'right')]
+            for name in filenames:
+                if name in skip or name.endswith(('.tab', '.zi', '.list')):
+                    continue
+                candidate = path.join(dirpath, name)
+                try:
+                    if path.getsize(candidate) != len(localtime_data):
+                        continue
+                    with open(candidate, 'rb') as fh:
+                        if fh.read() != localtime_data:
+                            continue
+                except OSError:
+                    continue
+                tz_name = path.relpath(candidate, root).replace(os.sep, '/')
+                if '/' in tz_name:
+                    return tz_name
+                fallback = fallback or tz_name
+    return fallback
+
+
+def _detect_timezone():
+    """
+    Resolve the timezone used to interpret naive log timestamps.
+
+    LOG_TIMEZONE always wins. When it is unset, fall back to the
+    container/host timezone (TZ env, /etc/timezone, or /etc/localtime) and
+    finally to the current local UTC offset.
+    """
+    tz_name = (env('LOG_TIMEZONE') or '').strip()
+    if tz_name:
+        return pytz.timezone(tz_name)
+
+    tz_name = (env('TZ') or '').strip()
+    if tz_name:
+        try:
+            return pytz.timezone(tz_name)
+        except pytz.UnknownTimeZoneError:
+            pass
+
+    try:
+        with open('/etc/timezone') as fh:
+            tz_name = fh.read().strip()
+        if tz_name:
+            return pytz.timezone(tz_name)
+    except (OSError, pytz.UnknownTimeZoneError):
+        pass
+
+    roots = ('/usr/share/zoneinfo', '/usr/lib/zoneinfo', '/etc/zoneinfo')
+    localtime = os.path.realpath('/etc/localtime')
+    for root in roots:
+        marker = root.rstrip('/') + '/'
+        if localtime.startswith(marker):
+            try:
+                return pytz.timezone(localtime[len(marker):])
+            except pytz.UnknownTimeZoneError:
+                break
+
+    tz_name = _timezone_from_localtime(roots)
+    if tz_name:
+        try:
+            return pytz.timezone(tz_name)
+        except pytz.UnknownTimeZoneError:
+            pass
+
+    offset = datetime.now().astimezone().utcoffset()
+    if offset is not None:
+        return pytz.FixedOffset(int(offset.total_seconds() // 60))
+    return pytz.UTC
+
+
 """
-If your mail.log isn't in UTC, set the LOG_TIMEZONE env var to a pytz compatible timezone
+Timezone used to interpret log timestamps that have no explicit GMT/UTC zone.
+Set LOG_TIMEZONE to a pytz compatible timezone to override it; otherwise the
+container/host timezone is used.
 """
+log_timezone = _detect_timezone()
 
 ignore_domains = env_csv('IGNORE_DOMAINS', ['localhost', '127.0.0.1'])
 
