@@ -20,18 +20,32 @@ There's also no requirement to run both the Web UI and the actual log parser/imp
 parsed data is kept in RethinkDB - thus you can run the WebUI on a separate server as long as it has access to the
 RethinkDB server. Dockerized however is designed to run on the same server, but you can simply edit Dockerfile and docker-compose.yaml to your needs.
 
-![Screenshot of Log View Dark Web UI](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot3.JPG)
+<h2>GUI Screenshots</h2>
 
-![Screenshot of Email Show Modal Dark](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot4.JPG)
-
-![Screenshot of summaries and stats Dark](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot5.JPG)
-
-![Screenshot of Log View Web UI](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot1.JPG)
-
-![Screenshot of Email Show Modal](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot2.JPG)
-
-![Screenshot of summaries and stats](https://raw.githubusercontent.com/drlight17/mta-log-parser/master/screenshot6.JPG)
-
+<img align="center" src="Screenshot1.png">
+<br>
+<br>
+<div style="text-align: center; font-style: italic;" >1. Log View Dark Web UI</div>
+<br>
+<br>
+<img align="center" src="Screenshot2.png">
+<br>
+<br>
+<div style="text-align: center; font-style: italic;" >2. Email Show Modal Dark</div>
+<br>
+<br>
+<img align="center" src="Screenshot3.png">
+<br>
+<br>
+<div style="text-align: center; font-style: italic;" >3. Summaries and stats</div>
+<br>
+<br>
+<img align="center" src="Screenshot4.png">
+<br>
+<br>
+<div style="text-align: center; font-style: italic;" >4. XLS table export dialogue</div>
+<br>
+<br>
 
 Dockerized usage (recommended for production and development)
 ========
