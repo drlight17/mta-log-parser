@@ -23,28 +23,16 @@ RethinkDB server. Dockerized however is designed to run on the same server, but 
 <h2>GUI Screenshots</h2>
 
 <img align="center" src="Screenshot1.png">
-<br>
-<br>
-<div style="text-align: center; font-style: italic;" >1. Log View Dark Web UI</div>
-<br>
+<div align="center" ><em>1. Log View Dark Web UI</em></div>
 <br>
 <img align="center" src="Screenshot2.png">
-<br>
-<br>
-<div style="text-align: center; font-style: italic;" >2. Email Show Modal Dark</div>
-<br>
+<div align="center" ><em>2. Email Show Modal Dark</em>em></div>
 <br>
 <img align="center" src="Screenshot3.png">
-<br>
-<br>
-<div style="text-align: center; font-style: italic;" >3. Summaries and stats</div>
-<br>
+<div align="center" ><em>3. Summaries and stats</em>em></div>
 <br>
 <img align="center" src="Screenshot4.png">
-<br>
-<br>
-<div style="text-align: center; font-style: italic;" >4. XLS table export dialogue</div>
-<br>
+<div align="center" ><em>4. XLS table export dialogue</em>em></div>
 <br>
 
 Dockerized usage (recommended for production and development)
