@@ -2559,7 +2559,7 @@ const app = Vue.createApp({
             thead.css('top', collapsed ? offset : 0);
             $('.hide-sticky-header-button i').toggleClass('down', collapsed).toggleClass('up', !collapsed);
         },
-        toggleLoading(state) {
+        toggleLoading(state, keep_content) {
             var $boot = $('#boot-loader');
             if (this.boot_hide_timer) {
                 clearTimeout(this.boot_hide_timer);
@@ -2570,9 +2570,11 @@ const app = Vue.createApp({
                 this.boot_display_timer = null;
             }
             if (state) {
-                $('body').removeClass('scrolling');
-                this.loading = true;
-                $("#main-wrapper").hide();
+                if (!keep_content) {
+                    $('body').removeClass('scrolling');
+                    this.loading = true;
+                    $("#main-wrapper").hide();
+                }
                 var isDark = (window.localStorage['dark'] === 'true');
                 $boot.css('display', 'flex');
                 // force a frame so showing a previously faded loader can transition in
@@ -2581,8 +2583,10 @@ const app = Vue.createApp({
                 $('#loading-modal').modal({closable: false,blurring: this.settings.blurring,inverted: !isDark}).modal('show');
             } else {
                 $('#loading-modal').modal('hide');
-                $("#main-wrapper").show()
-                this.loading = false;
+                if (!keep_content) {
+                    $("#main-wrapper").show()
+                    this.loading = false;
+                }
                 this.boot_hide_timer = setTimeout(() => {
                     this.boot_hide_timer = null;
                     $boot.addClass('boot-loader-hidden');
@@ -2595,18 +2599,13 @@ const app = Vue.createApp({
             }
         },
         show_modal_page_loader() {
-            var isDark = (window.localStorage['dark'] === 'true');
-            $('#loading-modal').addClass('modal-page-loader-active').modal({
-                closable: false,
-                blurring: this.settings.blurring,
-                inverted: !isDark
-            }).modal('show');
+            // Use exactly the same loader appearance/animation as page loads,
+            // but keep the page and the email modal in the DOM.
+            this.set_boot_loader_text();
+            this.toggleLoading(true, true);
         },
         hide_modal_page_loader() {
-            // Hide the spinner before the modal's scale-out transition starts,
-            // otherwise it visibly jumps to the top while Fomantic animates.
-            $('#loading-modal').removeClass('modal-page-loader-active');
-            $('#loading-modal').modal('hide');
+            this.toggleLoading(false, true);
             if (!this.settings.blurring) {
                 return;
             }

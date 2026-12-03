@@ -1,4 +1,5 @@
 Ver. 2.1.0
+- ~~BUG: use the same page-loader appearance and animation for email-modal page switches~~
 - ~~BUG: Home/End in the email modal now jump to the first/last email across all pages like the double-arrow buttons~~
 - ~~BUG: show the column-header hint title even when resizable columns are disabled~~
 - ~~BUG: don't restore the saved email page or trigger an email reload on the auth/login pages, which caused an endless loader~~
