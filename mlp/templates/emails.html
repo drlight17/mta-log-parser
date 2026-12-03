@@ -32,6 +32,7 @@
         {% endif %}
         <a :title="localeData.user_settings.export_to_xls_title" @click="ExportPrompt()" class="item"><i class="file excel icon"></i>&nbsp;<span v-if="localeData.user_settings.export_to_xls" v-html="localeData.user_settings.export_to_xls"></span><span v-else v-html="fallbackLocaleData.user_settings.export_to_xls"></span></a>
         <a :title="localeData.user_settings.force_parse_title" :class="{ disabled: processing }" @click="ForceParse()" class="item"><i class="play circle icon"></i>&nbsp;<span v-if="localeData.user_settings.force_parse" v-html="localeData.user_settings.force_parse"></span><span v-else v-html="fallbackLocaleData.user_settings.force_parse"></span><span v-if="parse_countdown && !autorefresh_paused" class="parse-countdown"> ([[ parse_countdown ]])</span></a>
+        <a :title="autorefresh_title()" @click="toggle_autorefresh()" class="item" :class="{ active: autorefresh_paused }"><i :class="autorefresh_paused ? 'play icon' : 'pause icon'"></i></a>
       </div>
 	  <div class="right menu" :class="{ inverted: settings.dark, ui: is_mobile }">
         <a :title="localeData.settings_title" @click="showSettings()" class="item"><i class="tools icon"></i>&nbsp;<span v-if="localeData.settings_menu" v-html="localeData.settings_menu"></span><span v-else v-html="fallbackLocaleData.settings_menu"></span></a>
@@ -154,7 +155,7 @@
                                 <option v-for="field in ['id','mail_from','mail_to','subject','client','relay','log_lines']" :value="field">[[ search_field_label(field) ]]</option>
                             </select>
                         </div>
-                        <button type="button" class="ui small button text-filter-remove" :disabled="rule.enabled === false" @click="remove_text_filter(index)"><i class="minus icon"></i><span v-if="localeData.filters.remove_text_filter" v-html="localeData.filters.remove_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.remove_text_filter"></span></button>
+                        <button type="button" class="ui small button text-filter-remove" @click="remove_text_filter(index)"><i class="minus icon"></i><span v-if="localeData.filters.remove_text_filter" v-html="localeData.filters.remove_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.remove_text_filter"></span></button>
                     </div>
                     <div class="text-filter-controls">
                         <button type="button" class="ui small button" v-if="text_filters.length < 4" @click="add_text_filter()"><i class="plus icon"></i><span v-if="localeData.filters.add_text_filter" v-html="localeData.filters.add_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.add_text_filter"></span></button>

@@ -1,4 +1,6 @@
 Ver. 2.1.0
+- ~~NEW: move the pause/resume automatic refresh button next to "Parse now" in the top menu~~
+- ~~BUG: keep "Remove filter" buttons clickable when a text filter is disabled with its toggle~~
 - ~~BUG: skip resizable column widths in the narrow stacked table layout so the page is no longer distorted and squeezed to the left~~
 - ~~NEW: reorder emails table columns by dragging their headers, hide a column by dropping its header outside the table, persist the custom layout and respect it in Excel exports~~
 - ~~NEW: add a "Reset column positions" action to the table header context menu when the column order differs from the default~~

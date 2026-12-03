@@ -1455,7 +1455,7 @@ div.ui.menu.item.contextMenu.animate {
 .text-filter-enabled label {
     padding-left: 3.6rem;
 }
-.text-filter-disabled > *:not(.text-filter-enabled) {
+.text-filter-disabled > *:not(.text-filter-enabled):not(.text-filter-remove) {
     opacity: .5;
     pointer-events: none;
 }
