@@ -1,4 +1,4 @@
-Ver. 2.0.0
+Ver. 2.1.0
 - ~~BUG: restore the localized loading label alongside the single boot spinner~~
 - ~~BUG: use one persistent boot spinner with an opaque theme-aware overlay, a short hide debounce and ease-in-out fade transitions, preventing mismatched loading circles and unstyled footer flashes~~
 - ~~BUG: apply the configured background blur to Notie dialogs such as export, matching the other GUI modals~~
