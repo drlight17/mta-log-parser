@@ -1236,6 +1236,13 @@ const app = Vue.createApp({
             icon.href = href;
             document.head.appendChild(icon);
         },
+        brand_logo_env_title() {
+            var locale = this.localeData.user_settings || {};
+            var fallback = this.fallbackLocaleData.user_settings || {};
+            return locale.brand_logo_env_locked !== undefined
+                ? locale.brand_logo_env_locked
+                : fallback.brand_logo_env_locked;
+        },
         upload_brand_logo() {
             if (this.$refs.brandLogoInput) {
                 this.$refs.brandLogoInput.click();

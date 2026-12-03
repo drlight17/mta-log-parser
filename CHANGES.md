@@ -1,4 +1,5 @@
 Ver. 2.1.0
+- ~~BUG: when BRAND_LOGO_PATH is set, use that logo, lock GUI upload/removal and show an environment-variable notice in the logo tooltip~~
 - ~~NEW: move the pause/resume automatic refresh button next to "Parse now" in the top menu~~
 - ~~BUG: keep "Remove filter" buttons clickable when a text filter is disabled with its toggle~~
 - ~~BUG: skip resizable column widths in the narrow stacked table layout so the page is no longer distorted and squeezed to the left~~

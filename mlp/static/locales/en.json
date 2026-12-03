@@ -180,6 +180,7 @@
     "save_and_load_title": "Save and load filters on page reload",
     "save_settings": "Save settings",
     "brand_logo_upload": "Upload brand logo",
+    "brand_logo_env_locked": "Brand logo is set by the BRAND_LOGO_PATH environment variable",
     "brand_logo_remove": "Remove uploaded logo",
     "brand_logo_remove_confirm": "Remove the uploaded brand logo and restore the default one?",
     "brand_logo_remove_confirm_button": "Remove"

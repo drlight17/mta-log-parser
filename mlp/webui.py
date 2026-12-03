@@ -93,11 +93,11 @@ def _uploaded_brand_logo():
 
 
 def _brand_logo_file():
+    if settings.brand_logo_path and os.path.isfile(settings.brand_logo_path):
+        return settings.brand_logo_path
     uploaded = _uploaded_brand_logo()
     if uploaded:
         return uploaded
-    if settings.brand_logo_path and os.path.isfile(settings.brand_logo_path):
-        return settings.brand_logo_path
     return os.path.join(app.static_folder, 'images', 'logo.png')
 
 
@@ -126,6 +126,11 @@ def brand_logo_uploaded():
     return _uploaded_brand_logo() is not None
 
 
+@app.template_global()
+def brand_logo_from_env():
+    return bool(settings.brand_logo_path)
+
+
 @app.route(f'{PREFIX}/brand_logo', methods=['GET'])
 async def brand_logo():
     path = _brand_logo_file()
@@ -144,6 +149,8 @@ async def api_brand_logo_upload():
         return jsonify({'error': 'unauthorized'}), 401
     if await _require_auth():
         return jsonify({'error': 'unauthorized'}), 401
+    if settings.brand_logo_path:
+        return jsonify({'error': 'brand_logo_env'}), 403
 
     files = await request.files
     upload = files.get('logo')
@@ -205,6 +212,8 @@ async def api_brand_logo_remove():
         return jsonify({'error': 'unauthorized'}), 401
     if await _require_auth():
         return jsonify({'error': 'unauthorized'}), 401
+    if settings.brand_logo_path:
+        return jsonify({'error': 'brand_logo_env'}), 403
 
     removed = False
     try:
