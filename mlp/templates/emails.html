@@ -288,13 +288,13 @@
 
     <div class="ui modal" id="mail-modal" :class="{ inverted: settings.dark }">
         <i class="close icon"></i>
-            <div tabindex="0" @click="show_email_modal(emails,index+1,'right','fade left')" @keyup.end="show_email_modal(emails,msg_length-1,'end','fade left')" @keyup.right="show_email_modal(emails,index+1,'right','fade left')" :class="{disabled: index >= msg_length-1 && page >= page_count }" class="next_email">
+            <div tabindex="0" @click="show_email_modal(emails,index+1,'right','fade left')" @keyup.end="show_last_email()" @keyup.right="show_email_modal(emails,index+1,'right','fade left')" :class="{disabled: index >= msg_length-1 && page >= page_count }" class="next_email">
                 <i v-if="!loading && localeData.next" :title="localeData.next" class="angle right icon"></i>
                 <i v-else :title="fallbackLocaleData.next" class="angle right icon"></i>
                 <i v-if="!loading && localeData.last" :title="localeData.last" @click.stop.prevent="show_last_email()" class="angle double right icon"></i>
                 <i v-else :title="fallbackLocaleData.last" @click.stop.prevent="show_last_email()" class="angle double right icon"></i>
             </div>
-            <div tabindex="0" @click="show_email_modal(emails,index-1,'left','fade right')" @keyup.home="show_email_modal(emails,0,'home','fade right')" @keyup.left="show_email_modal(emails,index-1,'left','fade right')" :class="{disabled: index <= 0 && page <= 1 }" class="prev_email">
+            <div tabindex="0" @click="show_email_modal(emails,index-1,'left','fade right')" @keyup.home="show_first_email()" @keyup.left="show_email_modal(emails,index-1,'left','fade right')" :class="{disabled: index <= 0 && page <= 1 }" class="prev_email">
                 <i v-if="!loading && localeData.first" :title="localeData.first" @click.stop.prevent="show_first_email()" class="angle double left icon"></i>
                 <i v-else :title="fallbackLocaleData.first" @click.stop.prevent="show_first_email()" class="angle double left icon"></i>
                 <i v-if="!loading && localeData.previous" :title="localeData.previous" class="angle left icon"></i>

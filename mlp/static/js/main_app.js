@@ -2967,24 +2967,30 @@ const app = Vue.createApp({
                                             if (!this.resizableTableReady($found_table)) {
                                                 this.callResizableTableColumns($found_table);
                                             }
-
                                             if (this.localeData.user_settings.resizable_title_tip == undefined) {
                                                 text = this.fallbackLocaleData.user_settings.resizable_title_tip
                                             } else {
                                                 text = this.localeData.user_settings.resizable_title_tip
                                             }
-                                            var hidden_names = this.hideable_columns()
-                                                .filter((column) => this.is_column_hidden(column.id))
-                                                .map((column) => this.column_label(column.label));
-                                            if (hidden_names.length > 0) {
-                                                var hidden_title = this.localeData.user_settings.hidden_columns_title !== undefined ? this.localeData.user_settings.hidden_columns_title : this.fallbackLocaleData.user_settings.hidden_columns_title;
-                                                text += ' ' + hidden_title + ' ' + hidden_names.join(', ');
-                                            }
-                                            thead.find('th').attr('title',text)
                                         } else {
                                             // cleanup if colResizable() was called earlier
                                             this.disableResizableTableColumns($found_table);
+                                            if (this.localeData.user_settings.columns_title_tip == undefined) {
+                                                text = this.fallbackLocaleData.user_settings.columns_title_tip
+                                            } else {
+                                                text = this.localeData.user_settings.columns_title_tip
+                                            }
                                         }
+
+                                        // the header hint is shown whether or not resizing is enabled
+                                        var hidden_names = this.hideable_columns()
+                                            .filter((column) => this.is_column_hidden(column.id))
+                                            .map((column) => this.column_label(column.label));
+                                        if (hidden_names.length > 0) {
+                                            var hidden_title = this.localeData.user_settings.hidden_columns_title !== undefined ? this.localeData.user_settings.hidden_columns_title : this.fallbackLocaleData.user_settings.hidden_columns_title;
+                                            text += ' ' + hidden_title + ' ' + hidden_names.join(', ');
+                                        }
+                                        thead.find('th').attr('title', text);
 
                                         thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function(e) {
                                             window.app.open_columns_menu(e, $(this).closest('table'));
