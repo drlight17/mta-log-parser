@@ -12,6 +12,13 @@ if (datetime_format == '') {
 // get mail_domain from .env
 var mail_domain = document.currentScript.getAttribute('mail_domain');
 
+// timezone used to interpret and display log timestamps (must match the backend)
+var log_timezone = document.currentScript.getAttribute('log_timezone') || '';
+var log_timezone_offset = parseInt(document.currentScript.getAttribute('log_timezone_offset'), 10);
+if (isNaN(log_timezone_offset)) {
+    log_timezone_offset = null;
+}
+
 // get gui_max_log_period from .env
 var gui_max_log_period = document.currentScript.getAttribute('gui_max_log_period');
 var forced_hidden_columns = [];
@@ -1418,11 +1425,49 @@ const app = Vue.createApp({
             this.page_reset = false;
         },
         format_date(text,format,tz) {
+            var value = (text instanceof Date) ? text : new Date(text);
+            if (log_timezone) {
+                return this.format_date_in_timezone(value, format, log_timezone);
+            }
+            if (log_timezone_offset !== null) {
+                return moment(value).utcOffset(log_timezone_offset).format(format);
+            }
             if (tz) {
                 var tzoffset = (new Date()).getTimezoneOffset() * 60000; //offset in milliseconds
                 return moment(new Date(text) - tzoffset).utc().format(format);
             } else {
                 return moment(new Date(text)).utc().format(format);
+            }
+        },
+        format_date_in_timezone(value, format, time_zone) {
+            try {
+                var parts = new Intl.DateTimeFormat('en-US', {
+                    timeZone: time_zone,
+                    hourCycle: 'h23',
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit'
+                }).formatToParts(value);
+                var values = {};
+                parts.forEach(function (part) {
+                    if (part.type !== 'literal') {
+                        values[part.type] = part.value;
+                    }
+                });
+                var utc_millis = Date.UTC(
+                    parseInt(values.year, 10),
+                    parseInt(values.month, 10) - 1,
+                    parseInt(values.day, 10),
+                    parseInt(values.hour, 10),
+                    parseInt(values.minute, 10),
+                    parseInt(values.second, 10)
+                );
+                return moment.utc(utc_millis).format(format);
+            } catch (e) {
+                return moment(value).utc().format(format);
             }
         },
         format_host(host, ip, port) {

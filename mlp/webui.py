@@ -29,7 +29,7 @@ import socket
 import sys
 import urllib.request
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Union, Mapping, Tuple
 
 import rethinkdb.query
@@ -789,7 +789,7 @@ async def api_emails():
         else:
             sm = [dict(s) async for s in _sm]
 
-        res.result = sm
+        res.result = _convert_times_to_log_timezone(sm)
 
         return jsonify(res.to_json_dict())
 
@@ -848,6 +848,28 @@ async def _paginate_query(query: QueryOrTable, frm: Mapping, rt_conn: DefaultCon
     query = query.order_by(r_order).skip(offset).limit(limit)
     return query, res
 
+def _parse_filter_datetime(value):
+    parsed = moment.date(value, settings.datetime_format).date
+    if parsed.tzinfo is None:
+        parsed = settings.log_timezone.localize(parsed)
+    return parsed.astimezone(timezone.utc)
+
+
+def _convert_times_to_log_timezone(value):
+    """Serialize all datetimes using the log timezone instead of the host zone."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = settings.log_timezone.localize(value)
+        else:
+            value = value.astimezone(settings.log_timezone)
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: _convert_times_to_log_timezone(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_convert_times_to_log_timezone(item) for item in value]
+    return value
+
+
 async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_keys: List[str] = None) -> QueryOrTable:
     if not frm:
         return query
@@ -863,12 +885,12 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
                 continue
             if '__gt' in fkey:
                 timestamp_key = fkey.replace('__gt', '')
-                fval_gt = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval_gt = _parse_filter_datetime(fval)
                 if fval_lt == '':
                     fval_lt = r_q.maxval
             elif '__lt' in fkey:
                 timestamp_key = fkey.replace('__lt', '')
-                fval_lt = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval_lt = _parse_filter_datetime(fval)
                 if fval_gt == '':
                     fval_gt = r_q.minval
 
@@ -880,11 +902,11 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
                 continue
             if '__lt' in fkey:
                 fkey = fkey.replace('__lt', '')
-                fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval = _parse_filter_datetime(fval)
                 query = query.filter(lambda m: m[fkey] <= fval)
             elif '__gt' in fkey:
                 fkey = fkey.replace('__gt', '')
-                fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval = _parse_filter_datetime(fval)
                 query = query.filter(lambda m: m[fkey] >= fval)
 
     status_codes = frm.get('status_codes')

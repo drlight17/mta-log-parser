@@ -1,4 +1,5 @@
 Ver. 2.1.0
+- ~~BUG: when LOG_TIMEZONE is set, parse, store, serialize and display email timestamps in that timezone consistently in RethinkDB and the GUI~~
 - ~~BUG: read the raw status code from the status cell when filtering so clicking status values still works after parse/refresh updates~~
 - ~~BUG: when BRAND_LOGO_PATH is set, use that logo, lock GUI upload/removal and show an environment-variable notice in the logo tooltip~~
 - ~~NEW: move the pause/resume automatic refresh button next to "Parse now" in the top menu~~

@@ -296,7 +296,7 @@ async def import_log(logfile: str) -> Dict[str, object]:
                     parsed_date = parsed_date.replace(tzinfo=timezone.utc)
                 else:
                     parsed_date = settings.log_timezone.localize(parsed_date)
-            dtime = parsed_date.astimezone(timezone.utc)
+            dtime = parsed_date.astimezone(settings.log_timezone)
         except Exception:
             log.debug('Could not parse datetime from log line: %s', line.strip())
             return
