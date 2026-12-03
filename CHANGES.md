@@ -1,4 +1,6 @@
 Ver. 2.1.0
+- ~~BUG: don't restore the saved email page or trigger an email reload on the auth/login pages, which caused an endless loader~~
+- ~~BUG: keep the session (including "remember me") during temporary RethinkDB connection errors instead of logging the user out~~
 - ~~NEW: show the standard localized loading modal while switching pages from the email modal~~
 - ~~BUG: fade the email modal out opposite to the page-switch direction while the loading modal appears (left click exits right and vice versa)~~
 - ~~BUG: wait for the page content and loading modal before auto-opening the donate modal so auth pages no longer show it empty~~

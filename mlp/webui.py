@@ -813,13 +813,17 @@ async def api_emails():
             log.error('RETHINK_ARR_LIMIT is too low for this API response')
             __STORE.clear()
             session['NOTIE_MESSAGE'] = "api_error_overlimit"
-        else:
-            log.exception('Cannot connect to RethinkDB, trying to reconnect')
-            __STORE.clear()
-            r, conn, r_q = await get_rethink()
-            session['NOTIE_MESSAGE'] = "api_error"
-
-        return redirect(f'{PREFIX}/')
+            return jsonify({'error': 'api_error_overlimit'}), 413
+        log.exception('Cannot connect to RethinkDB, trying to reconnect')
+        __STORE.clear()
+        try:
+            await get_rethink()
+        except Exception:
+            pass
+        session['NOTIE_MESSAGE'] = "api_error"
+        # Never redirect here: a redirect is treated by the GUI as a lost session
+        # and would log the user out on a temporary database error.
+        return jsonify({'error': 'api_error'}), 503
 
 
 def _form_int(frm: Mapping, key: str, default=None):
@@ -1156,9 +1160,10 @@ async def check_user_pass(u, p, mode):
         log.exception('Cannot connect to RethinkDB, trying to reconnect')
         __STORE.clear()
         session['NOTIE_MESSAGE'] = "api_error"
-        if mode == 0:
-            # Distinguish a DB failure from "no users exist"; callers must not
-            # treat an error as permission to register the first account.
+        if mode in (0, 2):
+            # Distinguish a DB failure from an auth failure: callers must not
+            # treat a temporary connection error as permission to register the
+            # first account or as a reason to log the user out.
             raise
         return 0
 

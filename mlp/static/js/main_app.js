@@ -279,6 +279,9 @@ const app = Vue.createApp({
             this.debounce_emails(true);
         },
         page(val) {
+            // The email page is the only one that paginates; the auth/login
+            // pages only restore cur_page from storage and must not reload emails.
+            if (this.path_page !== 2) return;
             //save current page
             this.saveCurPage();
             if (this.page_reset) return;
@@ -2671,7 +2674,7 @@ const app = Vue.createApp({
                 this.handleAuthResponse(response);
                 var contentType = response.headers.get('content-type') || '';
                 if (!response.ok || contentType.indexOf('application/json') < 0) {
-                    this.forceLogout();
+                    // Server/database errors are temporary: keep the session.
                     throw new Error('invalid auth response');
                 }
                 return response.json();
@@ -2867,6 +2870,9 @@ const app = Vue.createApp({
                             window.app.handleAuthResponse(response);
                             return response.json();
                         }).then((res) => {
+                                if (res && res.error) {
+                                    throw new Error(res.error);
+                                }
                                 this.emails = this.prepare_emails(res['result']);
 
                                 this.page_count = res['total_pages'];
@@ -3765,6 +3771,7 @@ const app = Vue.createApp({
             })
         },
         loadCurPage() {
+            if (this.path_page !== 2) return;
             if ('cur_page' in window.localStorage) {
                 this.page = Number.parseInt(window.localStorage['cur_page']);
             }
