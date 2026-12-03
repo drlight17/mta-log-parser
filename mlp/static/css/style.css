@@ -335,7 +335,7 @@ summary {
 }
 .logo img {
     /*box-shadow: 3px 3px 3px 0 rgba(34,36,38,.15);*/
-    filter: drop-shadow(3px 3px 3px rgba(34, 36, 30, .15));
+    filter: drop-shadow(3px 3px 3px rgba(34, 36, 30, .8));
     /*background: white;*/
 }
 .title {
