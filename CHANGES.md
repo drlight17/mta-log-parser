@@ -1,4 +1,6 @@
 Ver. 2.1.0
+- ~~BUG: wait for the page content and loading modal before auto-opening the donate modal so auth pages no longer show it empty~~
+- ~~BUG: apply the DONATE_TOKEN license check to every endpoint, including API and auth pages, and hide the donate link server-side when licensed~~
 - ~~BUG: when LOG_TIMEZONE is set, parse, store, serialize and display email timestamps in that timezone consistently in RethinkDB and the GUI~~
 - ~~BUG: read the raw status code from the status cell when filtering so clicking status values still works after parse/refresh updates~~
 - ~~BUG: when BRAND_LOGO_PATH is set, use that logo, lock GUI upload/removal and show an environment-variable notice in the logo tooltip~~

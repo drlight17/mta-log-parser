@@ -44,7 +44,7 @@ from mlp import settings, api
 
 from mlp.exceptions import APIException
 from mlp.core import get_rethink, __STORE
-from quart import Quart, session, redirect, render_template, request, jsonify, send_file
+from quart import Quart, g, session, redirect, render_template, request, jsonify, send_file
 
 import moment
 import ldap
@@ -585,11 +585,26 @@ async def _donate_license_valid():
     return valid
 
 
+@app.before_request
+async def _set_donate_license_state():
+    # Check the license for every endpoint (including API and auth pages), not
+    # only when the donate status endpoint is called. The result is cached.
+    if not settings.donate_token or request.endpoint == 'static':
+        g.donate_licensed = False
+        return
+    g.donate_licensed = await _donate_license_valid()
+
+
+@app.template_global()
+def donate_licensed():
+    return bool(getattr(g, 'donate_licensed', False))
+
+
 @app.route(f'{PREFIX}/api/donate_status', methods=['GET'])
 async def api_donate_status():
     if 'admin' not in session:
         return jsonify({'error': 'unauthorized'}), 401
-    licensed = await _donate_license_valid() if settings.donate_token else False
+    licensed = bool(getattr(g, 'donate_licensed', False))
     response = jsonify({'show': not licensed, 'licensed': licensed})
     response.headers['Cache-Control'] = 'no-store'
     return response

@@ -38,6 +38,9 @@ var parser_version = document.currentScript.getAttribute('parser_version');
 // get current login
 const login = document.currentScript.getAttribute('login');
 
+// license state checked by the backend for every endpoint
+var donate_licensed_initial = document.currentScript.getAttribute('donate_licensed') === 'true';
+
 // get HOUSEKEEPING_DAYS from .env
 var housekeeping_days = document.currentScript.getAttribute('housekeeping_days');
 if (housekeeping_days == '') {
@@ -71,7 +74,9 @@ const app = Vue.createApp({
             donation_receive: '2202 2021 5875 7462',
             donate_status_pending: false,
             donate_status_checked: false,
-            donate_licensed: false,
+            donate_licensed: donate_licensed_initial,
+            donate_show_timer: null,
+            donate_show_retry_timer: null,
             //hidden_settips: true,
             hidden_stats: true,
             error: null,
@@ -1355,8 +1360,29 @@ const app = Vue.createApp({
             if (Date.now() - last < week) {
                 return;
             }
-            window.localStorage['donate_modal_last_shown'] = Date.now();
-            this.$nextTick(() => this.showDonate());
+            // Wait until the page and the donate modal content are rendered, then
+            // give the loading modal time to finish hiding before opening it.
+            var $donate = $('#donate');
+            var $loading_modal = $('#loading-modal');
+            if (!this.loaded_settings || this.loading
+                || $loading_modal.hasClass('active') || $loading_modal.hasClass('visible')
+                || !$donate.length || !$donate.children().length) {
+                if (!this.donate_show_retry_timer) {
+                    this.donate_show_retry_timer = setTimeout(() => {
+                        this.donate_show_retry_timer = null;
+                        this.show_donate_if_due();
+                    }, 500);
+                }
+                return;
+            }
+            if (this.donate_show_timer) {
+                return;
+            }
+            this.donate_show_timer = setTimeout(() => {
+                this.donate_show_timer = null;
+                window.localStorage['donate_modal_last_shown'] = Date.now();
+                this.showDonate();
+            }, 400);
         },
         maybe_show_donate(attempt) {
             attempt = attempt || 0;
