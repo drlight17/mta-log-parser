@@ -2378,13 +2378,17 @@ const app = Vue.createApp({
                     })
                 }
                 if ($th.attr('id') == "status") {
-                    // localize status
+                    // localize status, keeping the raw code in a stable attribute
+                    // (Vue reuses these spans across refreshes)
                     object = $(obj).find('span');
-                    object.addClass(object.text());
-                    object.text(window.app.status_localize(object,0));
+                    var status_code = object.attr('data-status-code') || object.text().trim();
+                    var localized_status = window.app.status_localize(status_code, 1);
+                    object.attr('data-status-code', status_code);
+                    object.text(localized_status !== undefined ? localized_status : status_code);
 
-                    $(obj).find('span').attr('title', text + " «" + $th.text().trim() + "»").on("click", function(e){
-                        window.app.mark_status_filter(window.app.returnAllowedString($(obj).find('span').attr('class')));
+                    object.attr('title', text + " «" + $th.text().trim() + "»").off('click').on("click", function(e){
+                        var code = $(this).attr('data-status-code') || '';
+                        window.app.mark_status_filter(window.app.returnAllowedString(code));
                         e.stopPropagation();
                         window.app.debounce_emails(true);
                     })
