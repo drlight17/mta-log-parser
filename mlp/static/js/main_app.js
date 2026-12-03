@@ -103,6 +103,12 @@ const app = Vue.createApp({
             order: "timestamp",
             order_dir: "desc",
             count: 0,
+            stats_refresh_pending: false,
+            stats_refresh_previous_count: 0,
+            page_switch_load: false,
+            filter_page_reset: false,
+            first_emails_load: true,
+            restoring_filters: true,
             msg: [],
             index: 0,
             msg_length: 0,
@@ -198,7 +204,7 @@ const app = Vue.createApp({
            if (this.settings.filters) {
                     this.saveFilters();
                 }
-           this.filters_changed = true;
+           this.mark_filters_changed();
          },
          deep: true
         },
@@ -227,7 +233,7 @@ const app = Vue.createApp({
                 } else {
                     $('#default_period_div').show();
                 }
-                this.filters_changed = true;
+                this.mark_filters_changed();
                 this.search_error = false;
 
             }
@@ -247,7 +253,7 @@ const app = Vue.createApp({
                 } else {
                     $('#default_period_div').show();
                 }
-                this.filters_changed = true;
+                this.mark_filters_changed();
                 this.reset_page();
             }
         },
@@ -255,7 +261,7 @@ const app = Vue.createApp({
             if (this.settings.filters) {
                 this.saveFilters();
             }
-            this.filters_changed = true;
+            this.mark_filters_changed();
             this.reset_page();
             this.debounce_emails(true);
         },
@@ -265,7 +271,7 @@ const app = Vue.createApp({
                 this.check_date_lt();
             }
             this.saveFilters();
-            this.filters_changed = true;
+            this.mark_filters_changed();
 
             // do not debounce on datestart change
             //this.debounce_emails(true);
@@ -274,7 +280,7 @@ const app = Vue.createApp({
             if (this.settings.filters) {
                 this.saveFilters();
             }
-            this.filters_changed = true;
+            this.mark_filters_changed();
             this.reset_page();
             this.debounce_emails(true);
         },
@@ -285,6 +291,12 @@ const app = Vue.createApp({
             //save current page
             this.saveCurPage();
             if (this.page_reset) return;
+            if (this.filter_page_reset) {
+                // Page reset caused by a filter change, not by pager navigation
+                this.filter_page_reset = false;
+            } else {
+                this.page_switch_load = true;
+            }
             this.debounce_emails(true);
         },
         text_filters: {
@@ -292,7 +304,7 @@ const app = Vue.createApp({
                 if (this.settings.filters) {
                     this.saveFilters();
                 }
-                this.filters_changed = true;
+                this.mark_filters_changed();
             },
             deep: true
         },
@@ -308,6 +320,11 @@ const app = Vue.createApp({
         }
     },
     methods: {
+        mark_filters_changed() {
+            if (!this.restoring_filters) {
+                this.filters_changed = true;
+            }
+        },
         normalize_status_filter(value) {
             var valid = ['sent', 'bounced', 'deferred', 'reject', 'multiple', 'unknown'];
             var codes = Array.isArray(value) ? value : String(value || '').split(',');
@@ -619,11 +636,12 @@ const app = Vue.createApp({
             var key = this.autorefresh_paused ? 'autorefresh_resume_title' : 'autorefresh_pause_title';
             return locale[key] !== undefined ? locale[key] : fallback[key];
         },
-        refresh_stats_after_parse() {
+        refresh_stats_after_parse(chart_types) {
             if (typeof stats_app === 'undefined' || !stats_app || typeof stats_app.force_refresh !== 'function') {
                 return;
             }
-            ['overall_pie', 'filtered_pie', 'filtered_top_senders', 'filtered_top_recipients'].forEach((chart_type) => {
+            chart_types = chart_types || ['overall_pie', 'filtered_pie', 'filtered_top_senders', 'filtered_top_recipients'];
+            chart_types.forEach((chart_type) => {
                 try {
                     stats_app.force_refresh(chart_type);
                 } catch (err) {
@@ -631,15 +649,57 @@ const app = Vue.createApp({
                 }
             });
         },
+        refresh_stats_after_parse_when_ready(chart_types, attempts) {
+            attempts = attempts || 0;
+            if (typeof stats_app === 'undefined' || !stats_app || typeof stats_app.force_refresh !== 'function') {
+                if (attempts < 20) {
+                    setTimeout(() => this.refresh_stats_after_parse_when_ready(chart_types, attempts + 1), 250);
+                }
+                return;
+            }
+            this.refresh_stats_after_parse(chart_types);
+        },
+        overall_stats_cache_expired() {
+            var data = this.getCookie('overall_pie');
+            var created = this.getCookie('overall_pie_created');
+            if (!data || !created) {
+                return true;
+            }
+            var created_ts = new Date(created).getTime();
+            if (isNaN(created_ts)) {
+                return true;
+            }
+            return (Date.now() - created_ts) >= 3600 * 1000;
+        },
+        charts_to_refresh_after_new_rows() {
+            var chart_types = ['filtered_pie', 'filtered_top_senders', 'filtered_top_recipients'];
+            // Overall stats are refreshed only once their hour-long cache is stale
+            if (this.overall_stats_cache_expired()) {
+                chart_types.unshift('overall_pie');
+            }
+            return chart_types;
+        },
+        apply_pending_stats_refresh() {
+            if (!this.stats_refresh_pending) {
+                return;
+            }
+            this.stats_refresh_pending = false;
+            if (this.count - this.stats_refresh_previous_count > 8) {
+                // Enough new rows: invalidate chart caches (overall only if its hour expired)
+                this.refresh_stats_after_parse_when_ready(this.charts_to_refresh_after_new_rows());
+            }
+        },
         refresh_emails_after_parse() {
             if (!this.autorefresh_paused) {
-                this.refresh_stats_after_parse();
+                // All stats/charts stay cookie-cached until enough new rows arrive
+                this.stats_refresh_pending = true;
+                this.stats_refresh_previous_count = this.count || 0;
             }
             var $table = $('#emails-list');
             if ($table.length && $table.is(':visible') && $table.find('tbody tr').length > 0) {
-                this.loadEmails(false);
+                this.loadEmails(false, undefined, true);
             } else {
-                this.loadEmails(true);
+                this.loadEmails(true, undefined, true);
             }
         },
         should_block_processing() {
@@ -1448,10 +1508,16 @@ const app = Vue.createApp({
             });  
         },
         reset_page() {
+            // Mark this page change as filter-driven rather than a user page switch
+            this.filter_page_reset = true;
+            this.page_switch_load = false;
             this.page_reset = true;
             this.page_count = 1;
             this.page = 1;
             this.page_reset = false;
+            this.$nextTick(() => {
+                this.filter_page_reset = false;
+            });
         },
         format_date(text,format,tz) {
             var value = (text instanceof Date) ? text : new Date(text);
@@ -2811,7 +2877,12 @@ const app = Vue.createApp({
             }
             return list;
         },
-        loadEmails(refresh,processing) {
+        loadEmails(refresh,processing,stats_check) {
+            // Only user pager navigation or the post-parse reload may suppress
+            // the filter-change flag; regular filter changes must keep it.
+            var page_switch = this.page_switch_load === true;
+            this.page_switch_load = false;
+            var suppress_filters_changed = stats_check === true || page_switch;
 
             fetch(base_url4, {cache: 'no-store'}).then(function (response) {
                 return response.json();
@@ -2828,7 +2899,7 @@ const app = Vue.createApp({
                         notie.alert({type: 'info', text: text, time: 5});
 
                     }
-                    setTimeout(() => window.app.loadEmails(refresh,window.app.processing), 1000);
+                    setTimeout(() => window.app.loadEmails(refresh,window.app.processing, stats_check), 1000);
                 } else {
                     if (window.app.processing) {
                         notie.hideAlerts();
@@ -2876,6 +2947,27 @@ const app = Vue.createApp({
 
                                 this.page_count = res['total_pages'];
                                 this.count = res['count'];
+                                var stored_parse_count = parseInt(window.localStorage['stats_last_parse_count'], 10);
+                                if (this.first_emails_load) {
+                                    this.first_emails_load = false;
+                                    if (!stats_check) {
+                                        if (!isNaN(stored_parse_count) && this.count - stored_parse_count > 8) {
+                                            // Enough new data since the last parse: invalidate chart caches
+                                            // (overall only if its hour-long cache expired)
+                                            this.refresh_stats_after_parse_when_ready(this.charts_to_refresh_after_new_rows());
+                                        } else {
+                                            // Full reload without enough new data (or no baseline yet):
+                                            // keep cached filtered charts
+                                            suppress_filters_changed = true;
+                                        }
+                                    }
+                                    // Saved/URL filter restoration is finished
+                                    this.restoring_filters = false;
+                                }
+                                window.localStorage['stats_last_parse_count'] = String(this.count);
+                                if (stats_check) {
+                                    this.apply_pending_stats_refresh();
+                                }
 
                                 this.toggleLoading(false);
                                 // check for updates
@@ -2917,12 +3009,12 @@ const app = Vue.createApp({
                                             const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
                                             // scrolling offset by hide-sticky-header-button height
                                             window.scrollTo({top: y, behavior: 'smooth'});
-                                            // to force stats update by timestamp_gt
-                                            window.app.setDuration();
+                                            // internal refresh: don't invalidate cached filtered stats
+                                            window.app.setDuration(suppress_filters_changed ? false : undefined);
                                         }
                                     } else {
                                         // set timestamp_gt if saving filters is off and refresh is false
-                                        window.app.setDuration();
+                                        window.app.setDuration(suppress_filters_changed ? false : undefined);
                                     }
                                     // style selected column for sort
                                     $found_table.find('#'+this.order).removeClass().addClass(this.order_dir);
@@ -3074,6 +3166,10 @@ const app = Vue.createApp({
                             this.updateCheck();
                         }).catch((res) => {
                             console.error('Error:', res);
+                            this.restoring_filters = false;
+                            if (stats_check) {
+                                this.stats_refresh_pending = false;
+                            }
                             if (this.path_page == 2) {
                                 this.toggleLoading(false);
                                 this.filters_changed = false;
@@ -3579,6 +3675,8 @@ const app = Vue.createApp({
             }
         },
         loadFilters() {
+            // Restoring persisted filters is not a user filter change
+            this.restoring_filters = true;
             if ('saved_filters.isEqual' in window.localStorage) {
                 // convert string to  boolean
                 this.isEqual = (window.localStorage['saved_filters.isEqual'] === 'true');
@@ -3718,12 +3816,20 @@ const app = Vue.createApp({
                 this.debounce_emails(true);
             });
         },
-        setDuration() {
+        setDuration(mark_filters_changed) {
+            var self = this;
             this.$nextTick(function () {
-                if (!(this.settings.filters)) {
-                    var startdate = new Date(new Date(Date.now()) - this.settings.default_period * 60000/* - tzoffset*/);
-                    startdate = this.format_date(startdate,datetime_format,true);
-                    this.date_filter__gt = startdate;
+                if (!(self.settings.filters)) {
+                    var startdate = new Date(new Date(Date.now()) - self.settings.default_period * 60000/* - tzoffset*/);
+                    startdate = self.format_date(startdate,datetime_format,true);
+                    self.date_filter__gt = startdate;
+                    if (mark_filters_changed === false) {
+                        // Internal page-switch refresh: keep already-rendered
+                        // filtered stats cached instead of treating it as a filter change.
+                        self.$nextTick(function () {
+                            self.filters_changed = false;
+                        });
+                    }
                 }
             });
         },

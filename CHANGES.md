@@ -1,4 +1,6 @@
 Ver. 2.1.0
+- ~~BUG: refresh stats/charts after parsing only when more than 8 new rows were added; overall_pie additionally refreshes only after its hour-long cache expires; otherwise keep charts cookie-cached across page switches and full reloads, including saved/URL filter restoration~~
+- ~~BUG: show chart "cached" timestamps in the current GUI timezone~~
 - ~~BUG: use the same page-loader appearance and animation for email-modal page switches~~
 - ~~BUG: Home/End in the email modal now jump to the first/last email across all pages like the double-arrow buttons~~
 - ~~BUG: show the column-header hint title even when resizable columns are disabled~~
