@@ -1,4 +1,8 @@
 Ver. 2.1.0
+- ~~BUG: skip resizable column widths in the narrow stacked table layout so the page is no longer distorted and squeezed to the left~~
+- ~~NEW: reorder emails table columns by dragging their headers, hide a column by dropping its header outside the table, persist the custom layout and respect it in Excel exports~~
+- ~~NEW: add a "Reset column positions" action to the table header context menu when the column order differs from the default~~
+- ~~BUG: hide a column when its header is released outside the table even if the browser does not emit a drop event~~
 - ~~BUG: restore the localized loading label alongside the single boot spinner~~
 - ~~BUG: use one persistent boot spinner with an opaque theme-aware overlay, a short hide debounce and ease-in-out fade transitions, preventing mismatched loading circles and unstyled footer flashes~~
 - ~~BUG: apply the configured background blur to Notie dialogs such as export, matching the other GUI modals~~

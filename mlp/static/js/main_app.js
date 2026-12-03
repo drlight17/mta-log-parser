@@ -70,7 +70,12 @@ const app = Vue.createApp({
             error: null,
             emails: [],
             hidden_columns: [],
+            column_order: [],
             forced_hidden_columns: forced_hidden_columns,
+            dragged_column: null,
+            column_hover_outside: false,
+            column_drag_ended_at: 0,
+            column_drag_bound: false,
             search: "",
             search_error: false,
             search_by: "id",
@@ -390,6 +395,16 @@ const app = Vue.createApp({
                 this.reduced_navi = true;
             } else {
                 this.reduced_navi = false;
+            }
+
+            var $table = $('#emails-list');
+            if ($table.length && this.settings && this.settings.resizable) {
+                if (this.is_mobile) {
+                    // The narrow/mobile table is stacked, so column resizing distorts it
+                    this.disableResizableTableColumns($table);
+                } else if (!this.resizableTableReady($table)) {
+                    this.callResizableTableColumns($table);
+                }
             }
 
             var thead = $('#emails-list thead');
@@ -1458,6 +1473,11 @@ const app = Vue.createApp({
             $(document).off('.JColResizer');
         },
         callResizableTableColumns($found_table) {
+            // The narrow layout stacks table cells, so fixed column widths distort it
+            if (window.matchMedia('(max-width: 767px)').matches) {
+                this.disableResizableTableColumns($found_table);
+                return;
+            }
             this.resetResizableTableColumns($found_table);
             $found_table.addClass('resizable');
 
@@ -1466,6 +1486,10 @@ const app = Vue.createApp({
                 this.resizable_init_timer = null;
                 var $table = $('.emails-list');
                 if (!$table.length || !document.contains($table[0]) || !$table.is(':visible')) {
+                    return;
+                }
+                if (window.matchMedia('(max-width: 767px)').matches) {
+                    this.disableResizableTableColumns($table);
                     return;
                 }
                 if ($table[0] !== $found_table[0]) {
@@ -1488,9 +1512,12 @@ const app = Vue.createApp({
         },
         disableResizableTableColumns($found_table) {
             this.resetResizableTableColumns($found_table);
-            $found_table.removeClass('resizable');
+            $found_table.removeClass('resizable JColResizer JPadding');
         },
         callSort(th) {
+                if (this.column_drag_ended_at && (Date.now() - this.column_drag_ended_at) < 300) {
+                    return;
+                }
                 this.order = $(th).attr('id').split(' ').pop();
                 if ($(th).hasClass("asc")) {
                     this.order_dir = "desc";   
@@ -1539,6 +1566,295 @@ const app = Vue.createApp({
         },
         save_hidden_columns() {
             window.localStorage['hidden_columns'] = JSON.stringify(this.hidden_columns);
+        },
+        hide_column(column) {
+            if (!column || this.is_protected_column(column)
+                || this.forced_hidden_columns.indexOf(column) >= 0
+                || this.hidden_columns.indexOf(column) >= 0) {
+                return false;
+            }
+            this.hidden_columns.push(column);
+            this.save_hidden_columns();
+            this.loadEmails(true);
+            return true;
+        },
+        default_column_order() {
+            return [
+                'timestamp', 'id', 'status', 'mail_from', 'mail_to', 'subject',
+                'size', 'first_attempt', 'last_attempt', 'client', 'relay'
+            ];
+        },
+        load_column_order() {
+            var defaults = this.default_column_order();
+            var saved = [];
+            try {
+                saved = JSON.parse(window.localStorage['column_order'] || '[]');
+            } catch (e) {
+                saved = [];
+            }
+            if (!Array.isArray(saved)) {
+                saved = [];
+            }
+            var order = [];
+            saved.forEach((column) => {
+                if (defaults.indexOf(column) >= 0 && order.indexOf(column) < 0) {
+                    order.push(column);
+                }
+            });
+            defaults.forEach((column) => {
+                if (order.indexOf(column) < 0) {
+                    order.push(column);
+                }
+            });
+            this.column_order = order;
+        },
+        save_column_order() {
+            window.localStorage['column_order'] = JSON.stringify(this.column_order);
+        },
+        column_order_is_default() {
+            var defaults = this.default_column_order();
+            var current = this.column_order || [];
+            if (current.length !== defaults.length) {
+                return false;
+            }
+            return defaults.every(function (id, index) {
+                return current[index] === id;
+            });
+        },
+        reset_column_order() {
+            window.localStorage.removeItem('column_order');
+            this.column_order = this.default_column_order();
+            var $table = $('#emails-list');
+            if ($table.length) {
+                this.apply_column_order($table);
+                this.refresh_column_layout($table);
+            }
+            this.close_columns_menu();
+        },
+        reorder_table_columns($table, order) {
+            var $head_row = $table.find('thead tr').first();
+            var $heads = $head_row.children('th');
+            var ids = $heads.map(function () {
+                return this.id;
+            }).get();
+            if (!ids.length) {
+                return false;
+            }
+            var desired = order.filter(function (id) {
+                return ids.indexOf(id) >= 0;
+            });
+            ids.forEach(function (id) {
+                if (desired.indexOf(id) < 0) {
+                    desired.push(id);
+                }
+            });
+
+            var header_changed = !desired.every(function (id, i) {
+                return id === ids[i];
+            });
+            if (header_changed) {
+                var head_by_id = {};
+                $heads.each(function () {
+                    if (this.id) {
+                        head_by_id[this.id] = this;
+                    }
+                });
+                desired.forEach(function (id) {
+                    if (head_by_id[id]) {
+                        $head_row.append(head_by_id[id]);
+                    }
+                });
+            }
+
+            // Body rows can be re-rendered by Vue in template order while the
+            // header is already reordered, so reorder them every time by id.
+            $table.find('tbody tr').each(function () {
+                var $row = $(this);
+                var cells = $row.children('td').toArray();
+                if (!cells.length) {
+                    return;
+                }
+                var by_id = {};
+                var has_ids = true;
+                cells.forEach(function (cell) {
+                    var id = cell.getAttribute('data-column-id');
+                    if (id) {
+                        by_id[id] = cell;
+                    } else {
+                        has_ids = false;
+                    }
+                });
+                if (!has_ids) {
+                    return;
+                }
+                var current = $row.children('td').toArray();
+                var row_desired = desired.filter(function (id) {
+                    return by_id[id] !== undefined;
+                });
+                var already_ordered = row_desired.every(function (id, i) {
+                    return current[i] === by_id[id];
+                });
+                if (!already_ordered) {
+                    row_desired.forEach(function (id) {
+                        $row.append(by_id[id]);
+                    });
+                }
+            });
+            return header_changed;
+        },
+        apply_column_order($table) {
+            $table = ($table && $table.length) ? $table : $('.emails-list');
+            if (!$table.length) {
+                return false;
+            }
+            var before = $table.find('thead th').map(function () {
+                return this.id;
+            }).get().join('|');
+            this.reorder_table_columns($table, this.column_order || []);
+            var $heads = $table.find('thead th');
+            $heads.attr('draggable', 'true');
+            var after = $heads.map(function () {
+                return this.id;
+            }).get().join('|');
+            return before !== after;
+        },
+        move_column(dragged_id, target_id, after) {
+            if (!dragged_id || !target_id || dragged_id === target_id) {
+                return false;
+            }
+            var order = (this.column_order || []).slice();
+            var from = order.indexOf(dragged_id);
+            if (from < 0) {
+                return false;
+            }
+            order.splice(from, 1);
+            var to = order.indexOf(target_id);
+            if (to < 0) {
+                return false;
+            }
+            if (after) {
+                to += 1;
+            }
+            order.splice(to, 0, dragged_id);
+            this.column_order = order;
+            this.save_column_order();
+            return true;
+        },
+        bind_column_drag() {
+            if (this.column_drag_bound) {
+                return;
+            }
+            this.column_drag_bound = true;
+            var self = this;
+
+            $(document).on('dragstart.mlpColumns', '#emails-list thead th', function (e) {
+                if (!this.id) {
+                    e.preventDefault();
+                    return;
+                }
+                self.dragged_column = this.id;
+                self.column_hover_outside = false;
+                $(this).addClass('column-dragging');
+                var dataTransfer = e.originalEvent && e.originalEvent.dataTransfer;
+                if (dataTransfer) {
+                    dataTransfer.effectAllowed = 'move';
+                    try {
+                        dataTransfer.setData('text/plain', this.id);
+                    } catch (err) {
+                        // ignore browsers that restrict data transfer
+                    }
+                }
+            });
+
+            $(document).on('dragover.mlpColumns', '#emails-list thead th', function (e) {
+                if (!self.dragged_column || this.id === self.dragged_column) {
+                    return;
+                }
+                e.preventDefault();
+                var dataTransfer = e.originalEvent && e.originalEvent.dataTransfer;
+                if (dataTransfer) {
+                    dataTransfer.dropEffect = 'move';
+                }
+                var rect = this.getBoundingClientRect();
+                var after = ((e.originalEvent && e.originalEvent.clientX) || e.clientX) > rect.left + rect.width / 2;
+                $('#emails-list thead th').removeClass('column-drop-before column-drop-after');
+                $(this).addClass(after ? 'column-drop-after' : 'column-drop-before');
+            });
+
+            $(document).on('dragleave.mlpColumns', '#emails-list thead th', function () {
+                $(this).removeClass('column-drop-before column-drop-after');
+            });
+
+            // Allow dropping anywhere outside the table to hide the dragged column
+            $(document).on('dragover.mlpColumns', function (e) {
+                if (!self.dragged_column) {
+                    return;
+                }
+                var inside_table = $(e.target).closest('#emails-list').length > 0;
+                self.column_hover_outside = !inside_table;
+                $('body').toggleClass('column-hide-target', !inside_table);
+                if (!inside_table) {
+                    e.preventDefault();
+                    var dataTransfer = e.originalEvent && e.originalEvent.dataTransfer;
+                    if (dataTransfer) {
+                        dataTransfer.dropEffect = 'move';
+                    }
+                }
+            });
+
+            $(document).on('drop.mlpColumns', function (e) {
+                if (!self.dragged_column || $(e.target).closest('#emails-list').length > 0) {
+                    return;
+                }
+                e.preventDefault();
+                var column = self.dragged_column;
+                self.finish_column_drag();
+                self.hide_column(column);
+            });
+
+            $(document).on('drop.mlpColumns', '#emails-list thead th', function (e) {
+                if (!self.dragged_column) {
+                    return;
+                }
+                e.preventDefault();
+                var rect = this.getBoundingClientRect();
+                var after = ((e.originalEvent && e.originalEvent.clientX) || e.clientX) > rect.left + rect.width / 2;
+                var dragged = self.dragged_column;
+                var target = this.id;
+                self.finish_column_drag();
+                if (self.move_column(dragged, target, after)) {
+                    var $found_table = $('#emails-list');
+                    self.apply_column_order($found_table);
+                    self.refresh_column_layout($found_table);
+                }
+            });
+
+            $(document).on('dragend.mlpColumns', '#emails-list thead th', function () {
+                // Fallback for releases outside the table where no drop event fires
+                var column = self.dragged_column;
+                var hide = column && self.column_hover_outside;
+                self.finish_column_drag();
+                if (hide) {
+                    self.hide_column(column);
+                }
+            });
+        },
+        finish_column_drag() {
+            this.column_drag_ended_at = Date.now();
+            this.dragged_column = null;
+            this.column_hover_outside = false;
+            $('body').removeClass('column-hide-target');
+            $('#emails-list thead th').removeClass('column-dragging column-drop-before column-drop-after');
+        },
+        refresh_column_layout($table) {
+            $table = ($table && $table.length) ? $table : $('.emails-list');
+            var $sorted = $table.find('thead th').removeClass('asc desc').filter('#' + this.order);
+            $sorted.addClass(this.order_dir);
+            if (this.settings.resizable && !this.is_mobile) {
+                this.callResizableTableColumns($table);
+            } else {
+                this.disableResizableTableColumns($table);
+            }
         },
         toggle_column(column) {
             if (this.is_protected_column(column) || this.forced_hidden_columns.indexOf(column) >= 0) {
@@ -1673,6 +1989,7 @@ const app = Vue.createApp({
             var show_text = locale.show_column !== undefined ? locale.show_column : fallback.show_column;
             var show_all_text = locale.show_all_columns !== undefined ? locale.show_all_columns : fallback.show_all_columns;
             var reset_text = locale.reset_columns_width !== undefined ? locale.reset_columns_width : fallback.reset_columns_width;
+            var reset_position_text = locale.reset_columns_position !== undefined ? locale.reset_columns_position : fallback.reset_columns_position;
 
             let close = document.createElement('i');
             close.className = 'close large icon link';
@@ -1717,6 +2034,19 @@ const app = Vue.createApp({
                     window.app.show_all_columns();
                 }, {once: true});
                 $(menu).append(show_all);
+            }
+
+            if (!this.column_order_is_default()) {
+                let reset_position = document.createElement('span');
+                reset_position.className = 'menu-item';
+                let icon = document.createElement('i');
+                icon.className = 'sort icon';
+                reset_position.prepend(icon);
+                reset_position.appendChild(document.createTextNode(' ' + reset_position_text));
+                reset_position.addEventListener('click', function() {
+                    window.app.reset_column_order();
+                }, {once: true});
+                $(menu).append(reset_position);
             }
 
             if (this.settings.resizable) {
@@ -2431,6 +2761,7 @@ const app = Vue.createApp({
                                 this.$nextTick(function () {
                                     $found_table = $('.emails-list');
                                     thead = $found_table.find('thead');
+                                    window.app.apply_column_order($found_table);
 
                                     // if no results don't show table and show notification
                                     this.check_nothing_found(this.count,$found_table,false);
@@ -2504,7 +2835,7 @@ const app = Vue.createApp({
                                             thead.removeData('header-collapsed');
                                         }
 
-                                        if (this.settings.resizable) {
+                                        if (this.settings.resizable && !this.is_mobile) {
                                             // add class resizable
                                             $found_table.addClass('resizable');
                                             if (!this.resizableTableReady($found_table)) {
@@ -2722,6 +3053,7 @@ const app = Vue.createApp({
             var hidden_settings_tips = localStorage.getItem('hidden_settings_tips');
             var hidden_stats = localStorage.getItem('hidden_stats');
             var hidden_columns = localStorage.getItem('hidden_columns');
+            var column_order = localStorage.getItem('column_order');
             var autorefresh_paused = localStorage.getItem('autorefresh_paused');
             var donate_modal_last_shown = localStorage.getItem('donate_modal_last_shown');
             localStorage.clear();
@@ -2733,6 +3065,9 @@ const app = Vue.createApp({
             localStorage.setItem('hidden_stats',hidden_stats);
             if (hidden_columns !== null) {
                 localStorage.setItem('hidden_columns',hidden_columns);
+            }
+            if (column_order !== null) {
+                localStorage.setItem('column_order',column_order);
             }
             if (autorefresh_paused !== null) {
                 localStorage.setItem('autorefresh_paused',autorefresh_paused);
@@ -2990,6 +3325,7 @@ const app = Vue.createApp({
         apply_emails_table_styles() {
             var $found_table = $('.emails-list');
             var thead = $found_table.find('thead');
+            this.apply_column_order($found_table);
 
             $found_table.find('#'+this.order).removeClass().addClass(this.order_dir);
 
@@ -3034,7 +3370,7 @@ const app = Vue.createApp({
                 $(obj).css('background-color', window.app.settings.status_color['sorted']);
             });
 
-            if (this.settings.resizable) {
+            if (this.settings.resizable && !this.is_mobile) {
                 $found_table.addClass('resizable');
                 if (!this.resizableTableReady($found_table)) {
                     this.callResizableTableColumns($found_table);
@@ -3812,6 +4148,8 @@ const app = Vue.createApp({
         this.setDark();
 
         this.load_hidden_columns();
+        this.load_column_order();
+        this.bind_column_drag();
         $(document).on('click', function(e) {
             if (!$(e.target).closest('#columns-context-menu').length) {
                 window.app.close_columns_menu();

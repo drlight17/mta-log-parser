@@ -108,6 +108,7 @@
     "show_column": "Показать колонку",
     "show_all_columns": "Показать все колонки",
     "reset_columns_width": "Сбросить ширину колонок",
+    "reset_columns_position": "Сбросить порядок колонок",
     "status": "Подробный статус",
     "status_code": "Статус",
     "status_message": "Сообщение",

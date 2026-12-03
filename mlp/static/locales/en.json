@@ -108,6 +108,7 @@
     "show_column": "Show column",
     "show_all_columns": "Show all columns",
     "reset_columns_width": "Reset column widths",
+    "reset_columns_position": "Reset column positions",
     "status": "Full status",
     "status_code": "Status",
     "status_message": "Message",

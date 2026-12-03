@@ -460,6 +460,30 @@ summary {
     cursor: pointer!important;
 }
 
+/* column drag-and-drop reordering */
+.emails-list thead th:not(#refresh-button) {
+    cursor: grab!important;
+}
+
+.emails-list thead th.column-dragging {
+    cursor: grabbing!important;
+    opacity: .55;
+}
+
+.emails-list thead th.column-drop-before {
+    box-shadow: inset 3px 0 0 0 #2185d0;
+}
+
+.emails-list thead th.column-drop-after {
+    box-shadow: inset -3px 0 0 0 #2185d0;
+}
+
+/* dragging a header outside the table hides that column */
+body.column-hide-target #emails-list {
+    opacity: .45;
+    transition: opacity .15s ease-out;
+}
+
 /*.emails-list th.asc {
     background-image: url(data:image/gif;base64,R0lGODlhFQAEAIAAACMtMP///yH5BAEAAAEALAAAAAAVAAQAAAINjI8Bya2wnINUMopZAQA7)!important;
     background-position: center right!important;
