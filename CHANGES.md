@@ -1,4 +1,6 @@
 Ver. 2.1.0
+- ~~NEW: show the standard localized loading modal while switching pages from the email modal~~
+- ~~BUG: fade the email modal out opposite to the page-switch direction while the loading modal appears (left click exits right and vice versa)~~
 - ~~BUG: wait for the page content and loading modal before auto-opening the donate modal so auth pages no longer show it empty~~
 - ~~BUG: apply the DONATE_TOKEN license check to every endpoint, including API and auth pages, and hide the donate link server-side when licensed~~
 - ~~BUG: when LOG_TIMEZONE is set, parse, store, serialize and display email timestamps in that timezone consistently in RethinkDB and the GUI~~

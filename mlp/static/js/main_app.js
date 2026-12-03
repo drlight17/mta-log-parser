@@ -2591,6 +2591,44 @@ const app = Vue.createApp({
                 //$('body').addClass('scrolling');
             }
         },
+        show_modal_page_loader() {
+            var isDark = (window.localStorage['dark'] === 'true');
+            $('#loading-modal').addClass('modal-page-loader-active').modal({
+                closable: false,
+                blurring: this.settings.blurring,
+                inverted: !isDark
+            }).modal('show');
+        },
+        hide_modal_page_loader() {
+            // Hide the spinner before the modal's scale-out transition starts,
+            // otherwise it visibly jumps to the top while Fomantic animates.
+            $('#loading-modal').removeClass('modal-page-loader-active');
+            $('#loading-modal').modal('hide');
+            if (!this.settings.blurring) {
+                return;
+            }
+            // Wait for the hide transition to finish, then restore the blur of
+            // the email modal that stayed open underneath it.
+            var attempts = 0;
+            var restore_blur = () => {
+                var $loading = $('#loading-modal');
+                var $mail = $('#mail-modal');
+                var loading_busy = $loading.hasClass('visible') || $loading.hasClass('active') || $loading.hasClass('animating');
+                var mail_ready = $mail.hasClass('active')
+                    && $mail.hasClass('visible')
+                    && !$mail.hasClass('animating');
+                if (!loading_busy && mail_ready) {
+                    $('body').addClass('blurring');
+                    $('#app').addClass('blur-enabled');
+                    return;
+                }
+                if (attempts < 40) {
+                    attempts += 1;
+                    setTimeout(restore_blur, 100);
+                }
+            };
+            setTimeout(restore_blur, 100);
+        },
         check_nothing_found(count,table,error) {
             // if no results don't show table and show notification
             if (count == 0) {
@@ -3228,6 +3266,15 @@ const app = Vue.createApp({
 
             return found ? [text_tls,window.app.settings.status_icon['tls']] : [text_no_tls,window.app.settings.status_icon['no_tls']]
         },
+        reverse_transition(transition) {
+            var reversed = {
+                'fade left': 'fade right',
+                'fade right': 'fade left',
+                'fade up': 'fade down',
+                'fade down': 'fade up'
+            };
+            return reversed[transition] || transition;
+        },
         email_modal_appearance(transition) {
 
             if ($('#mail-modal').modal('is active')) {
@@ -3371,6 +3418,14 @@ const app = Vue.createApp({
                 return;
             }
             this.modal_page_loading = true;
+            // Fade the outgoing email out opposite to the incoming page switch
+            // (e.g. left click exits right) while the loading modal appears.
+            if ($('#mail-modal').modal('is active')) {
+                $('#mail-modal').modal({transition: this.reverse_transition(transition)}).modal('hide all');
+            }
+            // Show the page-load modal without hiding the page so the background
+            // email table keeps its coloring, dark mode and blur.
+            this.show_modal_page_loader();
             var url = this.get_emails_url(target_page, this.settings.page_limit);
             fetch(url, {cache: 'no-store'}).then((response) => {
                 window.app.handleAuthResponse(response);
@@ -3378,6 +3433,10 @@ const app = Vue.createApp({
             }).then((res) => {
                 var list = this.prepare_emails(res['result']);
                 if (list.length === 0) {
+                    this.hide_modal_page_loader();
+                    if (this.emails.length) {
+                        this.show_email_modal(this.emails, this.index, '', 'fade');
+                    }
                     this.modal_page_loading = false;
                     return;
                 }
@@ -3387,14 +3446,20 @@ const app = Vue.createApp({
                 this.emails = list;
                 this.page_count = res['total_pages'];
                 this.count = res['count'];
-                this.modal_page_loading = false;
                 var index = open_last ? list.length - 1 : 0;
                 this.$nextTick(() => {
                     this.page_reset = false;
                     this.apply_emails_table_styles();
+                    this.setDark($('#emails-list'));
                     this.show_email_modal(list, index, key, transition);
+                    this.hide_modal_page_loader();
+                    this.modal_page_loading = false;
                 });
             }).catch(() => {
+                this.hide_modal_page_loader();
+                if (this.emails.length) {
+                    this.show_email_modal(this.emails, this.index, '', 'fade');
+                }
                 this.modal_page_loading = false;
             });
         },
