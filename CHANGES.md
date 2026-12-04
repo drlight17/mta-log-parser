@@ -1,4 +1,5 @@
 Ver. 2.1.0
+- ~~BUG: clear version/notice cookies across `/`, `/log` and other visited paths so duplicate `mlp_current_version` cookies cannot cause an endless upgrade-cleanup loop~~
 - ~~BUG: recreate email table rows on every refresh and ignore stale overlapping email responses so live updates cannot mix recipients/statuses between queue ids~~
 - ~~NEW: add Docker socket proxy, Docker CLI/Compose and the upgrade script to the build/deploy compose files for GUI-driven upgrades~~
 - ~~BUG: key email table rows by queue id, status code and recipients so live refreshes cannot reuse a row and show stale/wrong multiple-recipient or status cells~~
