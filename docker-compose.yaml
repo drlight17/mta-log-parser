@@ -1,11 +1,8 @@
-# compose file for building image
+# compose file for deploy
 services:
   mlp:
+    image: drlight17/mta-log-parser:latest
     container_name: mta-log-parser
-    build:
-      context: .
-      dockerfile: Dockerfile
-#    image: drlight17/mta-log-parser
     command: /app/run.sh ${COMMAND}
     ports:
       - ${PORT}:${PORT}
@@ -13,8 +10,10 @@ services:
     environment:
       HOST_PROJECT_PATH: ${PWD}
       DOCKER_HOST: tcp://docker-proxy:2375
+      MLP_UPGRADE_DIR: /app/deploy
     volumes:
-      - .:/app
+      - ./:/app/deploy
+      - ./.env:/app/.env
       - /tmp:/tmp
       - /etc/localtime:/etc/localtime:ro
       - ${MAIL_LOG_PATH}:${MAIL_LOG_PATH}
@@ -24,7 +23,6 @@ services:
       - docker-proxy
     networks:
       - internal
-
 
   # restricted Docker API proxy used only for GUI-triggered upgrades
   docker-proxy:
@@ -43,7 +41,6 @@ services:
     restart: always
     networks:
       - internal
-
 
   rethinkdb:
     image: rethinkdb:2.4
