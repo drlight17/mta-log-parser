@@ -7,6 +7,8 @@ Ver. 2.1.0
 - ~~BUG: align the first mobile row below the visible sticky header in both expanded and collapsed states~~
 - ~~BUG: open the columns context menu with a long touch anywhere on the mobile table header, including the collapsed header button~~
 - ~~BUG: don't start column dragging/reordering on a mobile long touch~~
+- ~~BUG: re-align the mobile sticky header after the opened charts change the page height~~
+- ~~BUG: include the mobile sticky header-to-first-row gap when aligning the table top~~
 - ~~BUG: hide/show table columns without reloading the email table data~~
 - ~~BUG: don't reload the email table when removing or disabling an empty additional text filter~~
 - ~~BUG: on MLP upgrade force-clear cookies, localStorage, sessionStorage and Cache Storage, then reload with the upgrade notification~~
