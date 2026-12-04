@@ -25,11 +25,13 @@ import os.path
 import platform
 import re
 import secrets
+import shutil
 import socket
+import subprocess
 import sys
 import urllib.request
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Union, Mapping, Tuple
 
 import rethinkdb.query
@@ -44,7 +46,7 @@ from mlp import settings, api
 
 from mlp.exceptions import APIException
 from mlp.core import get_rethink, __STORE
-from quart import Quart, session, redirect, render_template, request, jsonify, send_file
+from quart import Quart, g, session, redirect, render_template, request, jsonify, send_file
 
 import moment
 import ldap
@@ -93,11 +95,11 @@ def _uploaded_brand_logo():
 
 
 def _brand_logo_file():
+    if settings.brand_logo_path and os.path.isfile(settings.brand_logo_path):
+        return settings.brand_logo_path
     uploaded = _uploaded_brand_logo()
     if uploaded:
         return uploaded
-    if settings.brand_logo_path and os.path.isfile(settings.brand_logo_path):
-        return settings.brand_logo_path
     return os.path.join(app.static_folder, 'images', 'logo.png')
 
 
@@ -126,6 +128,11 @@ def brand_logo_uploaded():
     return _uploaded_brand_logo() is not None
 
 
+@app.template_global()
+def brand_logo_from_env():
+    return bool(settings.brand_logo_path)
+
+
 @app.route(f'{PREFIX}/brand_logo', methods=['GET'])
 async def brand_logo():
     path = _brand_logo_file()
@@ -144,6 +151,8 @@ async def api_brand_logo_upload():
         return jsonify({'error': 'unauthorized'}), 401
     if await _require_auth():
         return jsonify({'error': 'unauthorized'}), 401
+    if settings.brand_logo_path:
+        return jsonify({'error': 'brand_logo_env'}), 403
 
     files = await request.files
     upload = files.get('logo')
@@ -205,6 +214,8 @@ async def api_brand_logo_remove():
         return jsonify({'error': 'unauthorized'}), 401
     if await _require_auth():
         return jsonify({'error': 'unauthorized'}), 401
+    if settings.brand_logo_path:
+        return jsonify({'error': 'brand_logo_env'}), 403
 
     removed = False
     try:
@@ -576,11 +587,189 @@ async def _donate_license_valid():
     return valid
 
 
+@app.before_request
+async def _set_donate_license_state():
+    # Check the license for every endpoint (including API and auth pages), not
+    # only when the donate status endpoint is called. The result is cached.
+    if not settings.donate_token or request.endpoint == 'static':
+        g.donate_licensed = False
+        return
+    g.donate_licensed = await _donate_license_valid()
+
+
+@app.template_global()
+def donate_licensed():
+    return bool(getattr(g, 'donate_licensed', False))
+
+
+def _upgrade_script_path():
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, 'upgrade.sh'))
+
+
+def _project_dir():
+    configured = os.environ.get('MLP_UPGRADE_DIR', '')
+    if configured and os.path.isdir(configured):
+        return os.path.abspath(configured)
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+
+
+def _upgrade_script_path():
+    return os.path.join(_project_dir(), 'upgrade.sh')
+
+
+def _docker_cli_available():
+    return shutil.which('docker') is not None
+
+
+def _host_project_dir():
+    env_path = os.environ.get('HOST_PROJECT_PATH', '')
+    if env_path and os.path.isdir(env_path):
+        return env_path
+    try:
+        hostname = socket.gethostname()
+        result = subprocess.run(
+            ['docker', 'inspect', hostname, '--format',
+             '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}'],
+            capture_output=True, text=True, timeout=10,
+        )
+        host_path = result.stdout.strip()
+        if result.returncode == 0 and host_path and os.path.isdir(host_path):
+            return host_path
+    except Exception:
+        pass
+    return None
+
+
+def _container_network():
+    try:
+        hostname = socket.gethostname()
+        result = subprocess.run(
+            ['docker', 'inspect', hostname, '--format',
+             '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}'],
+            capture_output=True, text=True, timeout=10,
+        )
+        network = result.stdout.strip()
+        if result.returncode == 0 and network:
+            return network
+    except Exception:
+        pass
+    return None
+
+
+@app.route(f'{PREFIX}/api/upgrade_info', methods=['GET'])
+async def api_upgrade_info():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+    script = _upgrade_script_path()
+    response = jsonify({
+        'available': os.path.isfile(script) and _docker_cli_available(),
+        'script': os.path.isfile(script),
+        'docker': _docker_cli_available(),
+        'path': script,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route(f'{PREFIX}/api/upgrade_log', methods=['GET'])
+async def api_upgrade_log():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+    project = _project_dir()
+    log_path = os.path.join(project, 'upgrade.log')
+    exit_path = os.path.join(project, 'upgrade.exit')
+    output = ''
+    if os.path.isfile(log_path):
+        try:
+            with open(log_path, 'r', encoding='utf-8', errors='replace') as fh:
+                output = fh.read()
+        except OSError:
+            output = ''
+    exit_code = None
+    if os.path.isfile(exit_path):
+        try:
+            with open(exit_path, 'r', encoding='utf-8', errors='replace') as fh:
+                exit_code = int((fh.read() or '0').strip())
+        except (OSError, ValueError):
+            exit_code = None
+    response = jsonify({
+        'output': output,
+        'exit_code': exit_code,
+        'running': exit_code is None,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route(f'{PREFIX}/api/upgrade', methods=['POST'])
+async def api_upgrade():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+    script = _upgrade_script_path()
+    if not os.path.isfile(script):
+        return jsonify({'error': 'upgrade_script_missing'}), 404
+    if not _docker_cli_available():
+        return jsonify({'error': 'docker_unavailable'}), 503
+    host_project = _host_project_dir()
+    if not host_project:
+        return jsonify({'error': 'host_project_not_found'}), 500
+
+    project = _project_dir()
+    log_path = os.path.join(project, 'upgrade.log')
+    exit_path = os.path.join(project, 'upgrade.exit')
+    try:
+        open(log_path, 'w').close()
+        if os.path.exists(exit_path):
+            os.remove(exit_path)
+    except OSError as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+
+    network = _container_network()
+    command = [
+        'docker', 'run', '-d', '--rm', '--name', 'mlp-upgrader',
+        # the helper must survive 'compose down', which removes the socket proxy
+        '-v', '/var/run/docker.sock:/var/run/docker.sock',
+        '-v', f'{host_project}:/app',
+        '-w', '/app',
+    ]
+    if network:
+        command += ['--network', network]
+    command += [
+        '--entrypoint', 'bash',
+        'drlight17/mta-log-parser',
+        '-c',
+        'bash /app/upgrade.sh > /app/upgrade.log 2>&1; echo $? > /app/upgrade.exit',
+    ]
+    try:
+        # remove a stale runner, then start a detached helper outside this compose project
+        subprocess.run(['docker', 'rm', '-f', 'mlp-upgrader'], capture_output=True, timeout=20)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+    if result.returncode != 0:
+        return jsonify({
+            'ok': False,
+            'error': (result.stderr or result.stdout or 'docker run failed').strip(),
+        }), 500
+    response = jsonify({'started': True})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @app.route(f'{PREFIX}/api/donate_status', methods=['GET'])
 async def api_donate_status():
     if 'admin' not in session:
         return jsonify({'error': 'unauthorized'}), 401
-    licensed = await _donate_license_valid() if settings.donate_token else False
+    licensed = bool(getattr(g, 'donate_licensed', False))
     response = jsonify({'show': not licensed, 'licensed': licensed})
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -780,7 +969,7 @@ async def api_emails():
         else:
             sm = [dict(s) async for s in _sm]
 
-        res.result = sm
+        res.result = _convert_times_to_log_timezone(sm)
 
         return jsonify(res.to_json_dict())
 
@@ -789,13 +978,17 @@ async def api_emails():
             log.error('RETHINK_ARR_LIMIT is too low for this API response')
             __STORE.clear()
             session['NOTIE_MESSAGE'] = "api_error_overlimit"
-        else:
-            log.exception('Cannot connect to RethinkDB, trying to reconnect')
-            __STORE.clear()
-            r, conn, r_q = await get_rethink()
-            session['NOTIE_MESSAGE'] = "api_error"
-
-        return redirect(f'{PREFIX}/')
+            return jsonify({'error': 'api_error_overlimit'}), 413
+        log.exception('Cannot connect to RethinkDB, trying to reconnect')
+        __STORE.clear()
+        try:
+            await get_rethink()
+        except Exception:
+            pass
+        session['NOTIE_MESSAGE'] = "api_error"
+        # Never redirect here: a redirect is treated by the GUI as a lost session
+        # and would log the user out on a temporary database error.
+        return jsonify({'error': 'api_error'}), 503
 
 
 def _form_int(frm: Mapping, key: str, default=None):
@@ -839,6 +1032,28 @@ async def _paginate_query(query: QueryOrTable, frm: Mapping, rt_conn: DefaultCon
     query = query.order_by(r_order).skip(offset).limit(limit)
     return query, res
 
+def _parse_filter_datetime(value):
+    parsed = moment.date(value, settings.datetime_format).date
+    if parsed.tzinfo is None:
+        parsed = settings.log_timezone.localize(parsed)
+    return parsed.astimezone(timezone.utc)
+
+
+def _convert_times_to_log_timezone(value):
+    """Serialize all datetimes using the log timezone instead of the host zone."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = settings.log_timezone.localize(value)
+        else:
+            value = value.astimezone(settings.log_timezone)
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: _convert_times_to_log_timezone(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_convert_times_to_log_timezone(item) for item in value]
+    return value
+
+
 async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_keys: List[str] = None) -> QueryOrTable:
     if not frm:
         return query
@@ -854,12 +1069,12 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
                 continue
             if '__gt' in fkey:
                 timestamp_key = fkey.replace('__gt', '')
-                fval_gt = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval_gt = _parse_filter_datetime(fval)
                 if fval_lt == '':
                     fval_lt = r_q.maxval
             elif '__lt' in fkey:
                 timestamp_key = fkey.replace('__lt', '')
-                fval_lt = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval_lt = _parse_filter_datetime(fval)
                 if fval_gt == '':
                     fval_gt = r_q.minval
 
@@ -871,11 +1086,11 @@ async def _process_filters(mode, r_q, query: QueryOrTable, frm: Mapping, skip_ke
                 continue
             if '__lt' in fkey:
                 fkey = fkey.replace('__lt', '')
-                fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval = _parse_filter_datetime(fval)
                 query = query.filter(lambda m: m[fkey] <= fval)
             elif '__gt' in fkey:
                 fkey = fkey.replace('__gt', '')
-                fval = moment.date(fval, settings.datetime_format).date.replace(tzinfo=timezone.utc)
+                fval = _parse_filter_datetime(fval)
                 query = query.filter(lambda m: m[fkey] >= fval)
 
     status_codes = frm.get('status_codes')
@@ -1110,9 +1325,10 @@ async def check_user_pass(u, p, mode):
         log.exception('Cannot connect to RethinkDB, trying to reconnect')
         __STORE.clear()
         session['NOTIE_MESSAGE'] = "api_error"
-        if mode == 0:
-            # Distinguish a DB failure from "no users exist"; callers must not
-            # treat an error as permission to register the first account.
+        if mode in (0, 2):
+            # Distinguish a DB failure from an auth failure: callers must not
+            # treat a temporary connection error as permission to register the
+            # first account or as a reason to log the user out.
             raise
         return 0
 

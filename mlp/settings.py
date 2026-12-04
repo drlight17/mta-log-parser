@@ -227,6 +227,9 @@ Set LOG_TIMEZONE to a pytz compatible timezone to override it; otherwise the
 container/host timezone is used.
 """
 log_timezone = _detect_timezone()
+# exposed to the GUI so displayed and filtering timestamps use the same zone
+log_timezone_name = getattr(log_timezone, 'zone', '') or ''
+log_timezone_offset_minutes = int(log_timezone.utcoffset(datetime.now()).total_seconds() // 60)
 
 ignore_domains = env_csv('IGNORE_DOMAINS', ['localhost', '127.0.0.1'])
 

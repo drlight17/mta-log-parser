@@ -335,7 +335,7 @@ summary {
 }
 .logo img {
     /*box-shadow: 3px 3px 3px 0 rgba(34,36,38,.15);*/
-    filter: drop-shadow(3px 3px 3px rgba(34, 36, 30, .15));
+    filter: drop-shadow(3px 3px 3px rgba(34, 36, 30, .8));
     /*background: white;*/
 }
 .title {
@@ -458,6 +458,97 @@ summary {
 .emails-list th:not(#refresh-button), .emails-list td {
     transition: none!important;
     cursor: pointer!important;
+}
+
+/* mobile long-touch on the header opens the column context menu */
+#emails-list > thead,
+#emails-list > thead th,
+#emails-list .hide-sticky-header-button {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+
+/* column drag-and-drop reordering */
+.emails-list thead th:not(#refresh-button) {
+    cursor: grab!important;
+}
+
+.emails-list thead th.column-dragging {
+    cursor: grabbing!important;
+    opacity: .55;
+}
+
+.emails-list thead th.column-drop-before {
+    box-shadow: inset 3px 0 0 0 #2185d0;
+}
+
+.emails-list thead th.column-drop-after {
+    box-shadow: inset -3px 0 0 0 #2185d0;
+}
+
+#update-modal .upgrade-output {
+    max-height: 40vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: rgba(0, 0, 0, .05);
+    padding: .75em;
+    border-radius: .28571429rem;
+    font-size: .85em;
+}
+
+#app.dark #update-modal .upgrade-output {
+    background: rgba(255, 255, 255, .08);
+}
+
+/* floating header shown under the pointer while reordering */
+.column-drag-ghost {
+    position: fixed;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 0 .78em;
+    pointer-events: none;
+    opacity: .85;
+    background: #fff;
+    color: rgba(0, 0, 0, .87);
+    border: 1px solid rgba(34, 36, 38, .15);
+    border-radius: .28571429rem;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: bold;
+}
+
+#app.dark .column-drag-ghost {
+    background: #1b1c1d;
+    color: rgba(255, 255, 255, .9);
+    border-color: rgba(255, 255, 255, .15);
+}
+
+/* dragging a header outside the table hides that column */
+body.column-hide-target #emails-list {
+    opacity: .45;
+    transition: opacity .15s ease-out;
+}
+
+body.column-drag-in-progress,
+body.column-drag-in-progress #emails-list,
+body.column-drag-in-progress #emails-list *,
+body.column-drag-in-progress #emails-list thead th {
+    cursor: grabbing!important;
+    user-select: none;
+}
+
+body.column-hide-forbidden,
+body.column-hide-forbidden #emails-list,
+body.column-hide-forbidden #emails-list *,
+body.column-hide-forbidden #emails-list thead th {
+    cursor: not-allowed!important;
 }
 
 /*.emails-list th.asc {
@@ -686,6 +777,15 @@ summary {
         transition: opacity 0.5s ease-out;
         z-index: 4;
         cursor: pointer;
+    }
+
+    #emails-list thead th:not(#refresh-button) {
+        cursor: default!important;
+    }
+
+    /* collapsed sticky header: keep only the collapse button at the viewport top */
+    #emails-list > thead.header-collapsed > tr {
+        display: none!important;
     }
 
     #by, #equal {
@@ -1431,7 +1531,7 @@ div.ui.menu.item.contextMenu.animate {
 .text-filter-enabled label {
     padding-left: 3.6rem;
 }
-.text-filter-disabled > *:not(.text-filter-enabled) {
+.text-filter-disabled > *:not(.text-filter-enabled):not(.text-filter-remove) {
     opacity: .5;
     pointer-events: none;
 }

@@ -11,10 +11,6 @@
                 <i class="list icon"/> <strong><span v-if="$parent.localeData.pager.total" v-html="$parent.localeData.pager.total"></span><span v-else v-html="$parent.fallbackLocaleData.pager.total"></span> {{ total_emails }} <span v-if="$parent.localeData.pager.emails" v-html="$parent.localeData.pager.emails"></span><span v-else v-html="$parent.fallbackLocaleData.pager.emails"></span></strong>
             </button>
 
-            <button @click="$parent.toggle_autorefresh()" :title="$parent.autorefresh_title()" class="ui icon button navi" :class="{inverted: $parent.settings.dark, active: $parent.autorefresh_paused}">
-                <i :class="$parent.autorefresh_paused ? 'play icon' : 'pause icon'"/>
-            </button>
-
             <button class="ui button disabled navi" :class="{inverted: $parent.settings.dark}">
                 <i class="book open icon"/> <strong><span v-if="$parent.localeData.pager.page" v-html="$parent.localeData.pager.page"></span><span v-else v-html="$parent.fallbackLocaleData.pager.page"></span> {{ page }} <span v-if="$parent.localeData.pager.of" v-html="$parent.localeData.pager.of"></span><span v-else v-html="$parent.fallbackLocaleData.pager.of"></span> {{ pageCount }}</strong>
             </button>

@@ -112,7 +112,7 @@
             <script onerror="window.js_load_error = true" src="{{ url_for('static', filename='js/extra/vue.global.min.js') }}" crossorigin="anonymous"></script>
     {% endif %}
 
-    <script src="{{ url_for('static', filename='js/main_app.js')|version }}" path_prefix="{{ settings.path_prefix }}" datetime_format="{{ settings.datetime_format }}" lang_files="{{ settings.lang_files }}" housekeeping_days="{{ settings.housekeeping_days }}" args = "{{ ARGS }}" notie_message="{{ NOTIE_MESSAGE }}" gui_max_log_period="{{ settings.gui_max_log_period }}" exclude_gui_columns="{{ settings.exclude_gui_columns_json }}" login="{{ LOGIN }}" mail_domain="{{ settings.mail_domain }}"  parser_version="{{ VERSION }}" ></script>
+    <script src="{{ url_for('static', filename='js/main_app.js')|version }}" path_prefix="{{ settings.path_prefix }}" datetime_format="{{ settings.datetime_format }}" lang_files="{{ settings.lang_files }}" housekeeping_days="{{ settings.housekeeping_days }}" args = "{{ ARGS }}" notie_message="{{ NOTIE_MESSAGE }}" gui_max_log_period="{{ settings.gui_max_log_period }}" exclude_gui_columns="{{ settings.exclude_gui_columns_json }}" login="{{ LOGIN }}" mail_domain="{{ settings.mail_domain }}"  parser_version="{{ VERSION }}" log_timezone="{{ settings.log_timezone_name }}" log_timezone_offset="{{ settings.log_timezone_offset_minutes }}" donate_licensed="{{ 'true' if donate_licensed() else 'false' }}" ></script>
     <script src="{{ url_for('static', filename='js/pager.js')|version }}"></script>
     <script src="{{ url_for('static', filename='js/local_settings.js')|version }} " ></script>
     <script src="{{ url_for('static', filename='js/stats.js')|version }}"></script>
@@ -167,12 +167,54 @@
 				<span style="opacity:.5;" v-if="localeData.footer.one" v-html="localeData.footer.one"></span>
 				<span style="opacity:.5;" v-else v-html="fallbackLocaleData.footer.one"></span>
 			</div>
+            {% if not donate_licensed() %}
             <a v-if="!donate_licensed" class= "donate_link" :title="localeData.donate_title" @click="showDonate()" class="item"><i :class="{ inverted: settings.dark }" class="big donate icon"></i>&nbsp;<span v-if="localeData.donate" v-html="localeData.donate"></span><span v-else v-html="fallbackLocaleData.donate"></span></a>
+            {% endif %}
             <a target="_blank" href="https://github.com/drlight17">
 				<img class="developed_by" src="{{ url_for('static', filename='images/developed_by_drlight.png')|version }}" />
 			</a>
         </div>
     </div>
+    <div class="ui modal" id="update-modal" :class="{ inverted: settings.dark }">
+        <i class="close icon"></i>
+        <div class="header">
+            <span v-if="localeData.update_title" v-html="localeData.update_title"></span>
+            <span v-else v-html="fallbackLocaleData.update_title"></span>
+            [[ update_version ]]
+        </div>
+        <div class="content">
+            <div class="ui info message" v-if="!update_script_available">
+                <span v-if="!update_script_present">
+                    <span v-if="localeData.update_script_unavailable" v-html="localeData.update_script_unavailable"></span>
+                    <span v-else v-html="fallbackLocaleData.update_script_unavailable"></span>
+                </span>
+                <span v-else>
+                    <span v-if="localeData.update_docker_unavailable" v-html="localeData.update_docker_unavailable"></span>
+                    <span v-else v-html="fallbackLocaleData.update_docker_unavailable"></span>
+                </span>
+            </div>
+            <div class="ui buttons">
+                <button class="ui positive button" :class="{disabled: !update_script_available || upgrade_running}" @click="run_upgrade_script">
+                    <i class="sync icon"></i>
+                    <span v-if="localeData.update_run" v-html="localeData.update_run"></span>
+                    <span v-else v-html="fallbackLocaleData.update_run"></span>
+                </button>
+                <a class="ui button" :href="'https://github.com/drlight17/mta-log-parser/releases/tag/v.' + update_version" target="_blank">
+                    <i class="github icon"></i>
+                    <span v-if="localeData.update_release" v-html="localeData.update_release"></span>
+                    <span v-else v-html="fallbackLocaleData.update_release"></span>
+                </a>
+            </div>
+            <div v-if="upgrade_output">
+                <h4>
+                    <span v-if="localeData.update_output" v-html="localeData.update_output"></span>
+                    <span v-else v-html="fallbackLocaleData.update_output"></span>
+                </h4>
+                <pre class="upgrade-output">[[ upgrade_output ]]</pre>
+            </div>
+        </div>
+    </div>
+
     <div class="ui modal" id="donate-modal" :class="{ inverted: settings.dark }">
         <i class="close icon"></i>
         <div id="donate" v-if="!loading">

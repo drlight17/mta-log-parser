@@ -98,6 +98,10 @@ Dockerized upgrade version
 
 Simply run upgrade.sh. It downloads `example.env` from the latest GitHub tag, backs up the current `.env`, merges configured values into the new template, and recreates the containers.
 
+You can also start the upgrade from the GUI: click the available version notice and choose **Run upgrade.sh**. The bundled build/deploy compose files include a restricted Docker socket proxy, and the application image contains the Docker CLI and Compose. The upgrade runs in a detached helper container so it survives `docker compose down`; its output is shown in the GUI and the log is also written to `upgrade.log` next to the compose file.
+
+The production `deploy/` directory ships `upgrade.sh` and mounts it at `/app/deploy` (`MLP_UPGRADE_DIR`), so the GUI can run the same host script that sits next to `docker-compose.yaml`.
+
 **Application will detect the finished upgrade procedure and will be forced to clear all cached data, cookies and will logout current user session!**
 
 Install in your system (not recommended as I provide **no support** for this type of usage (issues will be closed, questions will not be answered))

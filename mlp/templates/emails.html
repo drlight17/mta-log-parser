@@ -5,11 +5,15 @@
         <div class="logo">
             <div class="field wrapper">
                 <div class="brand-logo-wrap">
+                    {% if brand_logo_from_env() %}
+                    <a href="#" @click.prevent :title="brand_logo_env_title()"><img width="60" class="brand-logo" src="{{ brand_logo_url() }}" :title="brand_logo_env_title()"></a>
+                    {% else %}
                     <a href="#" @click.prevent="upload_brand_logo()" :title="localeData.user_settings ? localeData.user_settings.brand_logo_upload : ''"><img width="60" class="brand-logo" src="{{ brand_logo_url() }}"></a>
                     {% if not brand_logo_uploaded() %}
                     <span class="brand-logo-hint"><i class="search icon"></i></span>
                     {% else %}
                     <button class="ui mini circular icon button brand-logo-remove" @click.stop="remove_brand_logo()" :title="localeData.user_settings ? localeData.user_settings.brand_logo_remove : ''"><i class="times icon"></i></button>
+                    {% endif %}
                     {% endif %}
                 </div>
             </div>
@@ -31,7 +35,8 @@
         <a :title="localeData.user_settings.acc_ctrl_disabled_title" class="item disabled"><i class="address card icon"></i>&nbsp;<span v-if="localeData.user_settings.acc_ctrl_disabled" v-html="localeData.user_settings.acc_ctrl_disabled"></span><span v-else v-html="fallbackLocaleData.user_settings.acc_ctrl_disabled"></span></a>
         {% endif %}
         <a :title="localeData.user_settings.export_to_xls_title" @click="ExportPrompt()" class="item"><i class="file excel icon"></i>&nbsp;<span v-if="localeData.user_settings.export_to_xls" v-html="localeData.user_settings.export_to_xls"></span><span v-else v-html="fallbackLocaleData.user_settings.export_to_xls"></span></a>
-        <a :title="localeData.user_settings.force_parse_title" :class="{ disabled: processing }" @click="ForceParse()" class="item"><i class="play circle icon"></i>&nbsp;<span v-if="localeData.user_settings.force_parse" v-html="localeData.user_settings.force_parse"></span><span v-else v-html="fallbackLocaleData.user_settings.force_parse"></span><span v-if="parse_countdown && !autorefresh_paused" class="parse-countdown"> ([[ parse_countdown ]])</span></a>
+        <a :title="localeData.user_settings.force_parse_title" :class="{ disabled: processing }" @click="ForceParse()" class="item"><i class="sync icon"></i>&nbsp;<span v-if="localeData.user_settings.force_parse" v-html="localeData.user_settings.force_parse"></span><span v-else v-html="fallbackLocaleData.user_settings.force_parse"></span><span v-if="parse_countdown && !autorefresh_paused" class="parse-countdown"> ([[ parse_countdown ]])</span></a>
+        <a :title="autorefresh_title()" @click="toggle_autorefresh()" class="item" :class="{ active: autorefresh_paused }"><i :class="autorefresh_paused ? 'play icon' : 'pause icon'"></i></a>
       </div>
 	  <div class="right menu" :class="{ inverted: settings.dark, ui: is_mobile }">
         <a :title="localeData.settings_title" @click="showSettings()" class="item"><i class="tools icon"></i>&nbsp;<span v-if="localeData.settings_menu" v-html="localeData.settings_menu"></span><span v-else v-html="fallbackLocaleData.settings_menu"></span></a>
@@ -127,10 +132,10 @@
                 <div class="text-filters">
                     <div class="text-filter-row" :class="{ 'text-filter-disabled': rule.enabled === false }" v-for="(rule, index) in text_filters" :key="rule._key" :data-text-filter-key="rule._key">
                         <div class="ui toggle checkbox text-filter-enabled" :title="localeData.filters.text_filter_enabled ? localeData.filters.text_filter_enabled : fallbackLocaleData.filters.text_filter_enabled">
-                            <input type="checkbox" v-model="rule.enabled" @change="text_filter_enabled_changed" :aria-label="localeData.filters.text_filter_enabled ? localeData.filters.text_filter_enabled : fallbackLocaleData.filters.text_filter_enabled">
+                            <input type="checkbox" v-model="rule.enabled" @change="text_filter_enabled_changed(index)" :aria-label="localeData.filters.text_filter_enabled ? localeData.filters.text_filter_enabled : fallbackLocaleData.filters.text_filter_enabled">
                             <label></label>
                         </div>
-                        <select v-model="rule.mode" @change="text_filter_mode_changed" :disabled="rule.enabled === false" class="ui selection dropdown text-filter-mode">
+                        <select v-model="rule.mode" @change="text_filter_mode_changed(index)" :disabled="rule.enabled === false" class="ui selection dropdown text-filter-mode">
                             <option value="and">[[ localeData.filters.match_and ? localeData.filters.match_and : fallbackLocaleData.filters.match_and ]]</option>
                             <option value="or">[[ localeData.filters.match_or ? localeData.filters.match_or : fallbackLocaleData.filters.match_or ]]</option>
                         </select>
@@ -154,7 +159,7 @@
                                 <option v-for="field in ['id','mail_from','mail_to','subject','client','relay','log_lines']" :value="field">[[ search_field_label(field) ]]</option>
                             </select>
                         </div>
-                        <button type="button" class="ui small button text-filter-remove" :disabled="rule.enabled === false" @click="remove_text_filter(index)"><i class="minus icon"></i><span v-if="localeData.filters.remove_text_filter" v-html="localeData.filters.remove_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.remove_text_filter"></span></button>
+                        <button type="button" class="ui small button text-filter-remove" @click="remove_text_filter(index)"><i class="minus icon"></i><span v-if="localeData.filters.remove_text_filter" v-html="localeData.filters.remove_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.remove_text_filter"></span></button>
                     </div>
                     <div class="text-filter-controls">
                         <button type="button" class="ui small button" v-if="text_filters.length < 4" @click="add_text_filter()"><i class="plus icon"></i><span v-if="localeData.filters.add_text_filter" v-html="localeData.filters.add_text_filter"></span><span v-else v-html="fallbackLocaleData.filters.add_text_filter"></span></button>
@@ -260,19 +265,19 @@
             </tr>
         </thead>
         <tbody>
-            <tr @click="show_email_modal(emails,counter_index,'','fade')" v-for="(m, counter_index) in emails">
+            <tr @click="show_email_modal(emails,counter_index,'','fade')" v-for="(m, counter_index) in emails" :key="emails_render_nonce + '|' + m.id + '|' + (m.status && m.status.code ? m.status.code : '') + '|' + (typeof m.mail_to === 'object' ? JSON.stringify(m.mail_to) : (m.mail_to || ''))">
             	<!--<td><span>[[ counter_index ]]</span></td>-->
-                <td><span>[[ m.timestamp ]]</span></td>
-                <td v-if="!is_column_hidden('id')"><span>[[ m.id ]]</span></td>
-                <td class="status"><i class="icon" :class="getStatusIcon(emails,counter_index)"></i><span>[[ m.status.code ]]</span></td>
-                <td v-if="!is_column_hidden('mail_from')"><span>[[ m.mail_from ]]</span></td>
-                <td v-if="!is_column_hidden('mail_to')"><span>[[ m.mail_to ]]</span></td>
-                <td v-if="!is_column_hidden('subject')" class="subject"><span>[[ m.subject ]]</span></td>
-                <td v-if="!is_column_hidden('size')"><span>[[ m.size ]]</span></td>
-                <td v-if="!is_column_hidden('first_attempt')"><span>[[ m.first_attempt ]]</span></td>
-                <td v-if="!is_column_hidden('last_attempt')"><span>[[ m.last_attempt ]]</span></td>
-                <td v-if="!is_column_hidden('client')"><span>[[ format_host(m.client && m.client.host, m.client && m.client.ip) ]]</span></td>
-                <td v-if="!is_column_hidden('relay')"><span>[[ format_host(m.relay && m.relay.host, m.relay && m.relay.ip, m.relay && m.relay.port) ]]</span></td>
+                <td data-column-id="timestamp"><span>[[ m.timestamp ]]</span></td>
+                <td v-if="!is_column_hidden('id')" data-column-id="id"><span>[[ m.id ]]</span></td>
+                <td class="status" data-column-id="status"><i class="icon" :class="getStatusIcon(emails,counter_index)"></i><span :data-status-code="m.status.code">[[ m.status.code ]]</span></td>
+                <td v-if="!is_column_hidden('mail_from')" data-column-id="mail_from"><span>[[ m.mail_from ]]</span></td>
+                <td v-if="!is_column_hidden('mail_to')" data-column-id="mail_to"><span>[[ m.mail_to ]]</span></td>
+                <td v-if="!is_column_hidden('subject')" class="subject" data-column-id="subject"><span>[[ m.subject ]]</span></td>
+                <td v-if="!is_column_hidden('size')" data-column-id="size"><span>[[ m.size ]]</span></td>
+                <td v-if="!is_column_hidden('first_attempt')" data-column-id="first_attempt"><span>[[ m.first_attempt ]]</span></td>
+                <td v-if="!is_column_hidden('last_attempt')" data-column-id="last_attempt"><span>[[ m.last_attempt ]]</span></td>
+                <td v-if="!is_column_hidden('client')" data-column-id="client"><span>[[ format_host(m.client && m.client.host, m.client && m.client.ip) ]]</span></td>
+                <td v-if="!is_column_hidden('relay')" data-column-id="relay"><span>[[ format_host(m.relay && m.relay.host, m.relay && m.relay.ip, m.relay && m.relay.port) ]]</span></td>
                 <!--<td><button @click="show_email_modal(m)" class="ui button primary"><i class="envelope open icon"></i><span v-if="localeData.emails_list.show_button">[[ localeData.emails_list.show_button ]]</span><span v-else>[[ fallbackLocaleData.emails_list.show_button ]]</span></button></td>-->
             </tr>
         </tbody>
@@ -283,13 +288,13 @@
 
     <div class="ui modal" id="mail-modal" :class="{ inverted: settings.dark }">
         <i class="close icon"></i>
-            <div tabindex="0" @click="show_email_modal(emails,index+1,'right','fade left')" @keyup.end="show_email_modal(emails,msg_length-1,'end','fade left')" @keyup.right="show_email_modal(emails,index+1,'right','fade left')" :class="{disabled: index >= msg_length-1 && page >= page_count }" class="next_email">
+            <div tabindex="0" @click="show_email_modal(emails,index+1,'right','fade left')" @keyup.end="show_last_email()" @keyup.right="show_email_modal(emails,index+1,'right','fade left')" :class="{disabled: index >= msg_length-1 && page >= page_count }" class="next_email">
                 <i v-if="!loading && localeData.next" :title="localeData.next" class="angle right icon"></i>
                 <i v-else :title="fallbackLocaleData.next" class="angle right icon"></i>
                 <i v-if="!loading && localeData.last" :title="localeData.last" @click.stop.prevent="show_last_email()" class="angle double right icon"></i>
                 <i v-else :title="fallbackLocaleData.last" @click.stop.prevent="show_last_email()" class="angle double right icon"></i>
             </div>
-            <div tabindex="0" @click="show_email_modal(emails,index-1,'left','fade right')" @keyup.home="show_email_modal(emails,0,'home','fade right')" @keyup.left="show_email_modal(emails,index-1,'left','fade right')" :class="{disabled: index <= 0 && page <= 1 }" class="prev_email">
+            <div tabindex="0" @click="show_email_modal(emails,index-1,'left','fade right')" @keyup.home="show_first_email()" @keyup.left="show_email_modal(emails,index-1,'left','fade right')" :class="{disabled: index <= 0 && page <= 1 }" class="prev_email">
                 <i v-if="!loading && localeData.first" :title="localeData.first" @click.stop.prevent="show_first_email()" class="angle double left icon"></i>
                 <i v-else :title="fallbackLocaleData.first" @click.stop.prevent="show_first_email()" class="angle double left icon"></i>
                 <i v-if="!loading && localeData.previous" :title="localeData.previous" class="angle left icon"></i>

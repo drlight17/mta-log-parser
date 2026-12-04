@@ -3,6 +3,7 @@ user_prompts.md
 /brand/
 mlp/static/images/brand/
 *.log
+upgrade.exit
 venv/
 __pycache__/
 *.py[cod]

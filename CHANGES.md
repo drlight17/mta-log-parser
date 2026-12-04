@@ -1,4 +1,44 @@
-Ver. 2.0.0
+Ver. 2.1.0
+- ~~BUG: recreate email table rows on every refresh and ignore stale overlapping email responses so live updates cannot mix recipients/statuses between queue ids~~
+- ~~NEW: add Docker socket proxy, Docker CLI/Compose and the upgrade script to the build/deploy compose files for GUI-driven upgrades~~
+- ~~BUG: key email table rows by queue id, status code and recipients so live refreshes cannot reuse a row and show stale/wrong multiple-recipient or status cells~~
+- ~~NEW: GUI upgrades run through a detached helper container using a restricted Docker socket proxy and stream the upgrade log back to the GUI~~
+- ~~NEW: clicking the available version offers running the local upgrade.sh (with its output shown in the GUI) or opening the release page~~
+- ~~NEW: upgrade.sh downloads the latest version of itself from GitHub, replaces the local script and re-runs it~~
+- ~~BUG: refresh stats/charts after parsing only when more than 8 new rows were added; overall_pie additionally refreshes only after its hour-long cache expires; otherwise keep charts cookie-cached across page switches and full reloads, including saved/URL filter restoration~~
+- ~~BUG: reset column widths without reloading the email table data~~
+- ~~BUG: scroll the sticky email table header exactly to the viewport top after page loads/switches, including with resizable columns~~
+- ~~BUG: keep the loader visible until resizable column layout is ready, then realign the sticky header before revealing the table~~
+- ~~BUG: collapse the mobile sticky table header row and align the hide-sticky-header-button exactly to the viewport top~~
+- ~~BUG: align the first mobile row below the visible sticky header in both expanded and collapsed states~~
+- ~~BUG: open the columns context menu with a long touch anywhere on the mobile table header, including the collapsed header button~~
+- ~~BUG: show a not-allowed cursor when dragging the non-hideable timestamp/status columns outside the table~~
+- ~~BUG: show the dragged column header under the pointer during reordering~~
+- ~~BUG: don't start column dragging/reordering on a mobile long touch~~
+- ~~BUG: re-align the mobile sticky header after the opened charts change the page height~~
+- ~~BUG: include the mobile sticky header-to-first-row gap when aligning the table top~~
+- ~~BUG: hide/show table columns without reloading the email table data~~
+- ~~BUG: don't reload the email table when removing or disabling an empty additional text filter~~
+- ~~BUG: on MLP upgrade force-clear cookies, localStorage, sessionStorage and Cache Storage, then reload with the upgrade notification~~
+- ~~BUG: show chart "cached" timestamps in the current GUI timezone~~
+- ~~BUG: use the same page-loader appearance and animation for email-modal page switches~~
+- ~~BUG: Home/End in the email modal now jump to the first/last email across all pages like the double-arrow buttons~~
+- ~~BUG: show the column-header hint title even when resizable columns are disabled~~
+- ~~BUG: don't restore the saved email page or trigger an email reload on the auth/login pages, which caused an endless loader~~
+- ~~BUG: keep the session (including "remember me") during temporary RethinkDB connection errors instead of logging the user out~~
+- ~~NEW: show the standard localized loading modal while switching pages from the email modal~~
+- ~~BUG: fade the email modal out opposite to the page-switch direction while the loading modal appears (left click exits right and vice versa)~~
+- ~~BUG: wait for the page content and loading modal before auto-opening the donate modal so auth pages no longer show it empty~~
+- ~~BUG: apply the DONATE_TOKEN license check to every endpoint, including API and auth pages, and hide the donate link server-side when licensed~~
+- ~~BUG: when LOG_TIMEZONE is set, parse, store, serialize and display email timestamps in that timezone consistently in RethinkDB and the GUI~~
+- ~~BUG: read the raw status code from the status cell when filtering so clicking status values still works after parse/refresh updates~~
+- ~~BUG: when BRAND_LOGO_PATH is set, use that logo, lock GUI upload/removal and show an environment-variable notice in the logo tooltip~~
+- ~~NEW: move the pause/resume automatic refresh button next to "Parse now" in the top menu~~
+- ~~BUG: keep "Remove filter" buttons clickable when a text filter is disabled with its toggle~~
+- ~~BUG: skip resizable column widths in the narrow stacked table layout so the page is no longer distorted and squeezed to the left~~
+- ~~NEW: reorder emails table columns by dragging their headers, hide a column by dropping its header outside the table, persist the custom layout and respect it in Excel exports~~
+- ~~NEW: add a "Reset column positions" action to the table header context menu when the column order differs from the default~~
+- ~~BUG: hide a column when its header is released outside the table even if the browser does not emit a drop event~~
 - ~~BUG: restore the localized loading label alongside the single boot spinner~~
 - ~~BUG: use one persistent boot spinner with an opaque theme-aware overlay, a short hide debounce and ease-in-out fade transitions, preventing mismatched loading circles and unstyled footer flashes~~
 - ~~BUG: apply the configured background blur to Notie dialogs such as export, matching the other GUI modals~~

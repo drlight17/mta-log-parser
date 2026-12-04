@@ -746,9 +746,8 @@
                 //});
             },
             create_cookie_timestamp(){
-                var date = new Date(new Date(Date.now()));
-                date = this.$parent.format_date(date,this.$parent.datetime_format,true);
-                return date;
+                // Store an unambiguous instant; the label is formatted in the GUI timezone
+                return new Date().toISOString();
             },
             // function to fetch data for charts and save cache to cookies
             async call_stats_data(chart_type){

@@ -7,7 +7,12 @@ services:
     ports:
       - ${PORT}:${PORT}
     restart: always
+    environment:
+      HOST_PROJECT_PATH: ${PWD}
+      DOCKER_HOST: tcp://docker-proxy:2375
+      MLP_UPGRADE_DIR: /app/deploy
     volumes:
+      - ./:/app/deploy
       - ./.env:/app/.env
       - /tmp:/tmp
       - /etc/localtime:/etc/localtime:ro
@@ -15,14 +20,34 @@ services:
       - ./brand:/app/mlp/static/images/brand
     depends_on:
       - rethinkdb
+      - docker-proxy
     networks:
       - internal
+
+  # restricted Docker API proxy used only for GUI-triggered upgrades
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy
+    environment:
+      - CONTAINERS=1
+      - IMAGES=1
+      - NETWORKS=1
+      - VOLUMES=1
+      - BUILD=1
+      - INFO=1
+      - EVENTS=1
+      - POST=1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: always
+    networks:
+      - internal
+
 
   rethinkdb:
     image: rethinkdb:2.4
     container_name: rethinkdb
-    ports:
-      - ${RETHINK_EXP_GUI_PORT}:8080
+#    ports:
+#      - ${RETHINK_EXP_GUI_PORT}:8080
     restart: always
     volumes:
       - ./:/data

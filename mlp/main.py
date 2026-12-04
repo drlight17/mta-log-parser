@@ -43,7 +43,7 @@ from mlp.parser import parse_line
 
 log = logging.getLogger(__name__)
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 # Matches (1) Queue ID and (2) log message
 postf_match = r'.*postfix.*\[.+\]\:[ \t](?!statistics|warning)([A-Za-z0-9]{8,15}|NOQUEUE)\:[ \t]+?(.*)'
@@ -296,7 +296,7 @@ async def import_log(logfile: str) -> Dict[str, object]:
                     parsed_date = parsed_date.replace(tzinfo=timezone.utc)
                 else:
                     parsed_date = settings.log_timezone.localize(parsed_date)
-            dtime = parsed_date.astimezone(timezone.utc)
+            dtime = parsed_date.astimezone(settings.log_timezone)
         except Exception:
             log.debug('Could not parse datetime from log line: %s', line.strip())
             return

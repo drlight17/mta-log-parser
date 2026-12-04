@@ -5,11 +5,15 @@
         <div class="logo">
             <div class="field wrapper">
                 <div class="brand-logo-wrap">
+                    {% if brand_logo_from_env() %}
+                    <a href="#" @click.prevent :title="brand_logo_env_title()"><img width="60" class="brand-logo" src="{{ brand_logo_url() }}" :title="brand_logo_env_title()"></a>
+                    {% else %}
                     <a href="#" @click.prevent="upload_brand_logo()" :title="localeData.user_settings ? localeData.user_settings.brand_logo_upload : ''"><img width="60" class="brand-logo" src="{{ brand_logo_url() }}"></a>
                     {% if not brand_logo_uploaded() %}
                     <span class="brand-logo-hint"><i class="search icon"></i></span>
                     {% else %}
                     <button class="ui mini circular icon button brand-logo-remove" @click.stop="remove_brand_logo()" :title="localeData.user_settings ? localeData.user_settings.brand_logo_remove : ''"><i class="times icon"></i></button>
+                    {% endif %}
                     {% endif %}
                 </div>
             </div>
