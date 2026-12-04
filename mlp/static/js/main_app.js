@@ -108,6 +108,7 @@ const app = Vue.createApp({
             page_switch_load: false,
             filter_page_reset: false,
             first_emails_load: true,
+            pending_header_alignment: false,
             restoring_filters: true,
             msg: [],
             index: 0,
@@ -455,18 +456,34 @@ const app = Vue.createApp({
                 this.debounce_emails(true);
             }
         },
-        apply_text_filters_now() {
+        text_filter_value_present(index) {
+            var rule = (this.text_filters || [])[index];
+            return !!(rule && String(rule.value || '').trim() !== '');
+        },
+        text_filter_is_active(index) {
+            var rule = (this.text_filters || [])[index];
+            return !!(rule && rule.enabled !== false && String(rule.value || '').trim() !== '');
+        },
+        apply_text_filters_now(reload) {
             this.$nextTick(() => {
+                if (this.settings.filters) {
+                    this.saveFilters();
+                }
+                if (reload === false) {
+                    // Removing/disabling an empty filter does not change the query
+                    return;
+                }
                 this.filters_changed = true;
                 this.reset_page();
                 this.debounce_emails(true);
             });
         },
-        text_filter_enabled_changed() {
-            this.apply_text_filters_now();
+        text_filter_enabled_changed(index) {
+            // Saves the new state first; changing enabled only matters if it has a value
+            this.apply_text_filters_now(this.text_filter_value_present(index));
         },
-        text_filter_mode_changed() {
-            this.apply_text_filters_now();
+        text_filter_mode_changed(index) {
+            this.apply_text_filters_now(this.text_filter_is_active(index));
         },
         new_text_filter_key() {
             this.text_filter_key_seq = (this.text_filter_key_seq || 0) + 1;
@@ -516,6 +533,7 @@ const app = Vue.createApp({
         remove_text_filter(index) {
             var self = this;
             var rule = this.text_filters[index];
+            var was_active = this.text_filter_is_active(index);
             var finish = function () {
                 var current = rule ? self.text_filters.findIndex(function (item) {
                     return item._key === rule._key;
@@ -523,11 +541,13 @@ const app = Vue.createApp({
                 if (current >= 0) {
                     self.text_filters.splice(current, 1);
                 }
-                self.filters_changed = true;
+                if (was_active) {
+                    self.filters_changed = true;
+                }
                 if (self.settings.filters) {
                     self.saveFilters();
                 }
-                self.apply_text_filters_now();
+                self.apply_text_filters_now(was_active ? undefined : false);
             };
             var $row = rule ? $('#filters-wrapper .text-filter-row[data-text-filter-key="' + rule._key + '"]') : $();
             if (!$row.length) {
@@ -1279,12 +1299,22 @@ const app = Vue.createApp({
             return output;
         },
         ToggleStickyHeader(thead) {
-            var row = thead.find('tr').first();
-            var offset = -Math.max(row.outerHeight() || 0, 0);
             var collapsed = thead.data('header-collapsed') !== true;
             thead.data('header-collapsed', collapsed);
             window.localStorage['sticky_header_visible'] = collapsed ? 'false' : 'true';
-            thead.stop(true, false).animate({top: collapsed ? offset : 0}, 250);
+            if (collapsed) {
+                // Slide the visible row up, then keep it hidden so only the
+                // collapse button remains pinned at the viewport top.
+                thead.stop(true, false).animate({top: this.collapsed_header_offset(thead)}, 250, () => {
+                    thead.addClass('header-collapsed');
+                    thead.css('top', this.collapsed_header_offset(thead));
+                });
+            } else {
+                // Restore the row above the viewport, then slide it down.
+                thead.removeClass('header-collapsed');
+                thead.css('top', this.collapsed_header_offset(thead));
+                thead.stop(true, false).animate({top: 0}, 250);
+            }
             $('.hide-sticky-header-button i').toggleClass('down', collapsed).toggleClass('up', !collapsed);
         },
         showTips(a,index,type) {
@@ -1654,6 +1684,16 @@ const app = Vue.createApp({
                 });
                 // to fix resizable handlers height
                 $('.JColResizer').css('max-height', $table.height());
+                if (this.pending_header_alignment) {
+                    this.pending_header_alignment = false;
+                    var thead_el = $table.find('thead')[0];
+                    if (thead_el) {
+                        window.scrollTo({
+                            top: thead_el.getBoundingClientRect().top + window.pageYOffset,
+                            behavior: 'auto'
+                        });
+                    }
+                }
             }, 600);
 
         },
@@ -1722,7 +1762,7 @@ const app = Vue.createApp({
             }
             this.hidden_columns.push(column);
             this.save_hidden_columns();
-            this.loadEmails(true);
+            this.restyle_emails_after_columns_change();
             return true;
         },
         default_column_order() {
@@ -1767,6 +1807,14 @@ const app = Vue.createApp({
             return defaults.every(function (id, index) {
                 return current[index] === id;
             });
+        },
+        reset_columns_width() {
+            window.localStorage.removeItem('emails-list');
+            this.close_columns_menu();
+            var $table = $('.emails-list');
+            if ($table.length) {
+                this.callResizableTableColumns($table);
+            }
         },
         reset_column_order() {
             window.localStorage.removeItem('column_order');
@@ -2015,13 +2063,13 @@ const app = Vue.createApp({
             }
             this.save_hidden_columns();
             this.close_columns_menu();
-            this.loadEmails(true);
+            this.restyle_emails_after_columns_change();
         },
         show_all_columns() {
             this.hidden_columns = [];
             this.save_hidden_columns();
             this.close_columns_menu();
-            this.loadEmails(true);
+            this.restyle_emails_after_columns_change();
         },
         close_columns_menu() {
             $('#columns-context-menu').removeClass('animate').empty();
@@ -2204,9 +2252,7 @@ const app = Vue.createApp({
                 reset.prepend(icon);
                 reset.appendChild(document.createTextNode(' ' + reset_text));
                 reset.addEventListener('click', function() {
-                    window.localStorage.removeItem('emails-list');
-                    window.app.close_columns_menu();
-                    window.app.loadEmails(true);
+                    window.app.reset_columns_width();
                 }, {once: true});
                 $(menu).append(reset);
             }
@@ -2609,6 +2655,15 @@ const app = Vue.createApp({
 
             });
         },
+        collapsed_header_offset(thead) {
+            var $button = thead.find('.hide-sticky-header-button');
+            if (!$button.length || !thead.length) {
+                return 0;
+            }
+            // hide the header row first, then measure where the button lands
+            var delta = $button[0].getBoundingClientRect().top - thead[0].getBoundingClientRect().top;
+            return -Math.max(delta, 0);
+        },
         checkButtonArrow(thead) {
 
             if (thead.find('.hide-sticky-header-button').length == 0) {
@@ -2619,14 +2674,19 @@ const app = Vue.createApp({
             }
 
             var collapsed = window.localStorage['sticky_header_visible'] !== 'true';
-            var row = thead.find('tr').first();
-            var offset = -Math.max(row.outerHeight() || 0, 0);
             thead.data('header-collapsed', collapsed);
-            thead.css('top', collapsed ? offset : 0);
+            // Keep the header at the viewport top; when collapsed, hide the
+            // header row so the collapse button becomes the sticky content.
+            thead.toggleClass('header-collapsed', collapsed);
+            thead.css('top', collapsed ? this.collapsed_header_offset(thead) : 0);
             $('.hide-sticky-header-button i').toggleClass('down', collapsed).toggleClass('up', !collapsed);
         },
-        toggleLoading(state, keep_content) {
+        toggleLoading(state, keep_content, hide_delay) {
             var $boot = $('#boot-loader');
+            if (this.loading_hide_timer) {
+                clearTimeout(this.loading_hide_timer);
+                this.loading_hide_timer = null;
+            }
             if (this.boot_hide_timer) {
                 clearTimeout(this.boot_hide_timer);
                 this.boot_hide_timer = null;
@@ -2648,19 +2708,30 @@ const app = Vue.createApp({
                 $boot.removeClass('boot-loader-hidden');
                 $('#loading-modal').modal({closable: false,blurring: this.settings.blurring,inverted: !isDark}).modal('show');
             } else {
-                $('#loading-modal').modal('hide');
                 if (!keep_content) {
                     $("#main-wrapper").show()
                     this.loading = false;
                 }
-                this.boot_hide_timer = setTimeout(() => {
-                    this.boot_hide_timer = null;
-                    $boot.addClass('boot-loader-hidden');
-                    this.boot_display_timer = setTimeout(() => {
-                        this.boot_display_timer = null;
-                        $boot.hide();
+                var finish_hide = () => {
+                    $('#loading-modal').modal('hide');
+                    this.boot_hide_timer = setTimeout(() => {
+                        this.boot_hide_timer = null;
+                        $boot.addClass('boot-loader-hidden');
+                        this.boot_display_timer = setTimeout(() => {
+                            this.boot_display_timer = null;
+                            $boot.hide();
+                        }, 300);
                     }, 300);
-                }, 300);
+                };
+                if (hide_delay) {
+                    // Let column resizing finish laying out the header before revealing the table
+                    this.loading_hide_timer = setTimeout(() => {
+                        this.loading_hide_timer = null;
+                        finish_hide();
+                    }, hide_delay);
+                } else {
+                    finish_hide();
+                }
                 //$('body').addClass('scrolling');
             }
         },
@@ -2969,7 +3040,8 @@ const app = Vue.createApp({
                                     this.apply_pending_stats_refresh();
                                 }
 
-                                this.toggleLoading(false);
+                                var hide_delay = (this.settings.resizable && !this.is_mobile) ? 800 : 0;
+                                this.toggleLoading(false, false, hide_delay);
                                 // check for updates
                                 this.updateCheck();
                                 this.maybe_show_donate();
@@ -2984,34 +3056,29 @@ const app = Vue.createApp({
                                     this.check_nothing_found(this.count,$found_table,false);
 
                                     if (refresh) {
-                                        // scroll to the table top
-                                        if ($found_table.find('td:first').length > 0) {
-                                            const element = $found_table.find('td:first')[0];
-                                            var yOffset = 0;
-                                            if (this.settings.resizable) {
-                                                if (window.screen.width >= 768) {
-                                                    // desktop
-                                                    yOffset = -90; 
-                                                } else {
-                                                    //mobile
-                                                    yOffset = -130; 
-                                                }
+                                        // scroll the sticky header exactly to the viewport top
+                                        var anchor = thead[0] || $found_table[0];
+                                        var yOffset = 0;
+                                        if (this.is_mobile && $found_table.find('td:first').length > 0) {
+                                            anchor = $found_table.find('td:first')[0];
+                                            var $sticky_button = thead.find('.hide-sticky-header-button');
+                                            var header_height;
+                                            if (thead.hasClass('header-collapsed') && $sticky_button.length) {
+                                                // collapsed: only the button is visible above the first row
+                                                header_height = $sticky_button.outerHeight() || 0;
                                             } else {
-                                                if (window.screen.width >= 768) {
-                                                    // desktop
-                                                    yOffset = -thead.height();
-                                                } else {
-                                                    //mobile
-                                                    yOffset = -thead.height()+130;
-                                                }
-                                                
+                                                // expanded: the whole header (row + button) is visible
+                                                header_height = thead.outerHeight() || thead.height() || 0;
                                             }
-                                            const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
-                                            // scrolling offset by hide-sticky-header-button height
-                                            window.scrollTo({top: y, behavior: 'smooth'});
-                                            // internal refresh: don't invalidate cached filtered stats
-                                            window.app.setDuration(suppress_filters_changed ? false : undefined);
+                                            yOffset = -header_height;
                                         }
+                                        if (anchor) {
+                                            const y = anchor.getBoundingClientRect().top + window.pageYOffset + yOffset;
+                                            window.scrollTo({top: y, behavior: 'smooth'});
+                                            this.pending_header_alignment = !!(this.settings.resizable && !this.is_mobile);
+                                        }
+                                        // internal refresh: don't invalidate cached filtered stats
+                                        window.app.setDuration(suppress_filters_changed ? false : undefined);
                                     } else {
                                         // set timestamp_gt if saving filters is off and refresh is false
                                         window.app.setDuration(suppress_filters_changed ? false : undefined);
@@ -3575,6 +3642,16 @@ const app = Vue.createApp({
         },
         show_last_email() {
             this.change_modal_page(this.page_count, 'end', 'fade left', true);
+        },
+        restyle_emails_after_columns_change() {
+            this.$nextTick(() => {
+                var $found_table = $('.emails-list');
+                if (!$found_table.length) {
+                    return;
+                }
+                this.apply_emails_table_styles();
+                this.setDark($found_table);
+            });
         },
         apply_emails_table_styles() {
             var $found_table = $('.emails-list');

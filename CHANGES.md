@@ -1,5 +1,12 @@
 Ver. 2.1.0
 - ~~BUG: refresh stats/charts after parsing only when more than 8 new rows were added; overall_pie additionally refreshes only after its hour-long cache expires; otherwise keep charts cookie-cached across page switches and full reloads, including saved/URL filter restoration~~
+- ~~BUG: reset column widths without reloading the email table data~~
+- ~~BUG: scroll the sticky email table header exactly to the viewport top after page loads/switches, including with resizable columns~~
+- ~~BUG: keep the loader visible until resizable column layout is ready, then realign the sticky header before revealing the table~~
+- ~~BUG: collapse the mobile sticky table header row and align the hide-sticky-header-button exactly to the viewport top~~
+- ~~BUG: align the first mobile row below the visible sticky header in both expanded and collapsed states~~
+- ~~BUG: hide/show table columns without reloading the email table data~~
+- ~~BUG: don't reload the email table when removing or disabling an empty additional text filter~~
 - ~~BUG: on MLP upgrade force-clear cookies, localStorage, sessionStorage and Cache Storage, then reload with the upgrade notification~~
 - ~~BUG: show chart "cached" timestamps in the current GUI timezone~~
 - ~~BUG: use the same page-loader appearance and animation for email-modal page switches~~

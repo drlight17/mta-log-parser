@@ -132,10 +132,10 @@
                 <div class="text-filters">
                     <div class="text-filter-row" :class="{ 'text-filter-disabled': rule.enabled === false }" v-for="(rule, index) in text_filters" :key="rule._key" :data-text-filter-key="rule._key">
                         <div class="ui toggle checkbox text-filter-enabled" :title="localeData.filters.text_filter_enabled ? localeData.filters.text_filter_enabled : fallbackLocaleData.filters.text_filter_enabled">
-                            <input type="checkbox" v-model="rule.enabled" @change="text_filter_enabled_changed" :aria-label="localeData.filters.text_filter_enabled ? localeData.filters.text_filter_enabled : fallbackLocaleData.filters.text_filter_enabled">
+                            <input type="checkbox" v-model="rule.enabled" @change="text_filter_enabled_changed(index)" :aria-label="localeData.filters.text_filter_enabled ? localeData.filters.text_filter_enabled : fallbackLocaleData.filters.text_filter_enabled">
                             <label></label>
                         </div>
-                        <select v-model="rule.mode" @change="text_filter_mode_changed" :disabled="rule.enabled === false" class="ui selection dropdown text-filter-mode">
+                        <select v-model="rule.mode" @change="text_filter_mode_changed(index)" :disabled="rule.enabled === false" class="ui selection dropdown text-filter-mode">
                             <option value="and">[[ localeData.filters.match_and ? localeData.filters.match_and : fallbackLocaleData.filters.match_and ]]</option>
                             <option value="or">[[ localeData.filters.match_or ? localeData.filters.match_or : fallbackLocaleData.filters.match_or ]]</option>
                         </select>

@@ -712,6 +712,11 @@ body.column-hide-target #emails-list {
         cursor: pointer;
     }
 
+    /* collapsed sticky header: keep only the collapse button at the viewport top */
+    #emails-list > thead.header-collapsed > tr {
+        display: none!important;
+    }
+
     #by, #equal {
         width: 100%;
         margin-bottom: 15px;
