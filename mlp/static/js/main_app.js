@@ -4356,26 +4356,61 @@ const app = Vue.createApp({
                 notie.alert({type: 'warning', text: text, stay: 'true'});
             }
         },
+        cookie_paths() {
+            // Cookies may exist under '/', '/log', '/log/emails', etc.
+            var paths = ['/'];
+            if (path_prefix && path_prefix !== '/') {
+                paths.push(path_prefix.replace(/\/$/, ''));
+            }
+            var pathname = window.location.pathname || '/';
+            paths.push(pathname);
+            var parts = pathname.split('/').filter(function (part) { return part; });
+            var current = '';
+            for (var i = 0; i < parts.length; i++) {
+                current += '/' + parts[i];
+                paths.push(current);
+            }
+            return paths.filter(function (value, index) { return paths.indexOf(value) === index; });
+        },
+        getCookieValues(name) {
+            var pattern = new RegExp(
+                "(?:^|; )" + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, '\\$1') + "=([^;]*)",
+                'g'
+            );
+            var values = [];
+            var match;
+            while ((match = pattern.exec(document.cookie)) !== null) {
+                values.push(decodeURIComponent(match[1]));
+            }
+            return values;
+        },
         getCookie(name) {
-          let matches = document.cookie.match(new RegExp(
-            "(?:^|; )" + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, '\\$1') + "=([^;]*)"
-          ));
-          return matches ? decodeURIComponent(matches[1]) : undefined;
+            var values = this.getCookieValues(name);
+            return values.length ? values[0] : undefined;
         },
         clear_cookies(name) {
-            // clear all cookies
-            var cookies = document.cookie.split(";");
-            if (!(name)) {
-                for(var i=0; i < cookies.length; i++) {
-                    var equals = cookies[i].indexOf("=");
+            var names = [];
+            if (name) {
+                names.push(name);
+            } else {
+                var cookies = document.cookie.split(';');
+                for (var i = 0; i < cookies.length; i++) {
+                    var equals = cookies[i].indexOf('=');
                     var cookie_name = equals > -1 ? cookies[i].substr(0, equals).trim() : cookies[i].trim();
-                    if (cookie_name) {
-                        document.cookie = cookie_name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+                    if (cookie_name && names.indexOf(cookie_name) < 0) {
+                        names.push(cookie_name);
                     }
                 }
-            } else {
-                document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
             }
+            var expire = '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;max-age=0';
+            var paths = this.cookie_paths();
+            names.forEach(function (cookie_name) {
+                paths.forEach(function (path) {
+                    document.cookie = cookie_name + expire + ';path=' + path;
+                });
+                // also clear a cookie created with the browser default path
+                document.cookie = cookie_name + expire;
+            });
         },
         async clear_client_storage() {
             try {
@@ -4399,11 +4434,17 @@ const app = Vue.createApp({
             }
         },
         async upgradeCheck (){
-            var current_version = this.getCookie('mlp_current_version');
-            if (current_version && current_version == parser_version) {
+            var versions = this.getCookieValues('mlp_current_version');
+            var current_version = versions.length ? versions[0] : undefined;
+            if (versions.length && versions.every(function (value) { return value === parser_version; })) {
+                if (versions.length > 1) {
+                    // clean duplicate cookies left under other paths
+                    this.clear_cookies('mlp_current_version');
+                    document.cookie = "mlp_current_version=" + parser_version + "; max-age=2147483647; path=/";
+                }
                 return;
             }
-            var was_upgraded = !!current_version;
+            var was_upgraded = versions.length > 0;
             await this.clear_client_storage();
 
             // store current mlp version for automatic localStorage and cookie cleanup after mlp upgrade
