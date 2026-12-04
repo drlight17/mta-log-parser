@@ -4,7 +4,25 @@ cd "$(dirname "$0")"
 
 repo="drlight17/mta-log-parser"
 latest="example.env.latest"
-trap 'rm -f "$latest" .env.new' EXIT
+self="$(pwd)/$(basename "$0")"
+self_latest=".upgrade.sh.latest"
+trap 'rm -f "$latest" "$self_latest" .env.new' EXIT
+
+# Update this script first so upgrades always use the latest logic
+if [[ "${MLP_UPGRADE_SELF_UPDATE:-1}" != "0" ]]; then
+    if curl -fsSL "https://raw.githubusercontent.com/$repo/master/upgrade.sh" -o "$self_latest"; then
+        if ! cmp -s "$self_latest" "$self"; then
+            chmod +x "$self_latest"
+            if mv -f "$self_latest" "$self"; then
+                echo "upgrade.sh updated, re-running..."
+                exec "$self" "$@"
+            fi
+            echo "Cannot replace upgrade.sh, running the downloaded update instead..."
+            exec env MLP_UPGRADE_SELF_UPDATE=0 bash "$self_latest" "$@"
+        fi
+    fi
+    rm -f "$self_latest"
+fi
 
 tag=$(git ls-remote --tags --refs "https://github.com/$repo.git" | sed 's#.*refs/tags/##' | sort -V | tail -n1)
 [[ -n "$tag" ]] || { echo "Cannot determine the latest tag" >&2; exit 1; }

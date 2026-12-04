@@ -1,4 +1,5 @@
 Ver. 2.1.0
+- ~~NEW: upgrade.sh downloads the latest version of itself from GitHub, replaces the local script and re-runs it~~
 - ~~BUG: refresh stats/charts after parsing only when more than 8 new rows were added; overall_pie additionally refreshes only after its hour-long cache expires; otherwise keep charts cookie-cached across page switches and full reloads, including saved/URL filter restoration~~
 - ~~BUG: reset column widths without reloading the email table data~~
 - ~~BUG: scroll the sticky email table header exactly to the viewport top after page loads/switches, including with resizable columns~~
