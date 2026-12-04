@@ -265,7 +265,7 @@
             </tr>
         </thead>
         <tbody>
-            <tr @click="show_email_modal(emails,counter_index,'','fade')" v-for="(m, counter_index) in emails" :key="m.id + '|' + (m.status && m.status.code ? m.status.code : '') + '|' + (typeof m.mail_to === 'object' ? JSON.stringify(m.mail_to) : (m.mail_to || ''))">
+            <tr @click="show_email_modal(emails,counter_index,'','fade')" v-for="(m, counter_index) in emails" :key="emails_render_nonce + '|' + m.id + '|' + (m.status && m.status.code ? m.status.code : '') + '|' + (typeof m.mail_to === 'object' ? JSON.stringify(m.mail_to) : (m.mail_to || ''))">
             	<!--<td><span>[[ counter_index ]]</span></td>-->
                 <td data-column-id="timestamp"><span>[[ m.timestamp ]]</span></td>
                 <td v-if="!is_column_hidden('id')" data-column-id="id"><span>[[ m.id ]]</span></td>

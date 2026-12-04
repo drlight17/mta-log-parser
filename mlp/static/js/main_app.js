@@ -114,6 +114,7 @@ const app = Vue.createApp({
             page_switch_load: false,
             filter_page_reset: false,
             first_emails_load: true,
+            emails_render_nonce: 0,
             pending_header_alignment: false,
             restoring_filters: true,
             msg: [],
@@ -3046,6 +3047,8 @@ const app = Vue.createApp({
             return list;
         },
         loadEmails(refresh,processing,stats_check) {
+            var request_id = (this.emails_request_seq || 0) + 1;
+            this.emails_request_seq = request_id;
             // Only user pager navigation or the post-parse reload may suppress
             // the filter-change flag; regular filter changes must keep it.
             var page_switch = this.page_switch_load === true;
@@ -3056,6 +3059,9 @@ const app = Vue.createApp({
                 return response.json();
             })
             .then((res) => {
+                if (request_id !== this.emails_request_seq) {
+                    return;
+                }
                 if (res['processing']) {
                     if (!window.app.processing && window.app.should_block_processing()) {
                         if (this.localeData.notie.twenty_seven == undefined) {
@@ -3108,9 +3114,13 @@ const app = Vue.createApp({
                             window.app.handleAuthResponse(response);
                             return response.json();
                         }).then((res) => {
+                                if (request_id !== this.emails_request_seq) {
+                                    return;
+                                }
                                 if (res && res.error) {
                                     throw new Error(res.error);
                                 }
+                                this.emails_render_nonce += 1;
                                 this.emails = this.prepare_emails(res['result']);
 
                                 this.page_count = res['total_pages'];
@@ -3307,6 +3317,9 @@ const app = Vue.createApp({
                                 });
                             this.updateCheck();
                         }).catch((res) => {
+                            if (request_id !== this.emails_request_seq) {
+                                return;
+                            }
                             console.error('Error:', res);
                             this.restoring_filters = false;
                             if (stats_check) {
@@ -3692,6 +3705,8 @@ const app = Vue.createApp({
                 // The target page is already loaded here, so skip the page watcher reload.
                 this.page_reset = true;
                 this.page = target_page;
+                this.emails_request_seq = (this.emails_request_seq || 0) + 1;
+                this.emails_render_nonce += 1;
                 this.emails = list;
                 this.page_count = res['total_pages'];
                 this.count = res['count'];
