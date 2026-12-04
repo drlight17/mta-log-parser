@@ -3984,6 +3984,17 @@ const app = Vue.createApp({
             });
         },
         notieMessages () {
+            // The upgrade notice survives the forced reload in a short-lived cookie
+            if (this.getCookie('mlp_upgraded_notice')) {
+                this.clear_cookies('mlp_upgraded_notice');
+                if (this.localeData.notie.twenty == undefined) {
+                    text = this.fallbackLocaleData.notie.twenty
+                } else {
+                    text = this.localeData.notie.twenty
+                }
+                notie.alert({type: 'warning', text: text, stay: 'true'});
+                return;
+            }
             // if current browser locale is not supported
             if (window.localStorage["falled_back"]) {
                 text = "Current browser «"+ navigator.language.toUpperCase() + "» locale is not supported. Falling back to default «EN» locale!";
@@ -4131,38 +4142,58 @@ const app = Vue.createApp({
             if (!(name)) {
                 for(var i=0; i < cookies.length; i++) {
                     var equals = cookies[i].indexOf("=");
-                    var name = equals > -1 ? cookies[i].substr(0, equals) : cookies[i];
-                    document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT";
+                    var cookie_name = equals > -1 ? cookies[i].substr(0, equals).trim() : cookies[i].trim();
+                    if (cookie_name) {
+                        document.cookie = cookie_name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+                    }
                 }
             } else {
-                document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT";
+                document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
             }
         },
-        upgradeCheck (){
-            if ((!(this.getCookie('mlp_current_version')))||(this.getCookie('mlp_current_version') != parser_version)) {
-                // clear localstorage
+        async clear_client_storage() {
+            try {
                 localStorage.clear();
-
-                var mlp_current_version = "mlp_current_version="+parser_version+"; max-age=2147483647";
-                var mlp_current_version_cookie = this.getCookie('mlp_current_version')
-
-                this.clear_cookies();
-
-                // store current mlp version for automatic localStorage and cookie cleanup after mlp upgrade 
-                document.cookie = mlp_current_version;
-
-                if (mlp_current_version_cookie) {
-                    notie_message = "mlp_upgraded";
-                    this.notieMessages ();
-                    setTimeout(() => {
-                        window.location = path_prefix+'/logout';
-                    }, 5000);
-                } else {
-                    window.location = path_prefix+'/logout';
+            } catch (e) {
+                // ignore storage access errors
+            }
+            try {
+                sessionStorage.clear();
+            } catch (e) {
+                // ignore storage access errors
+            }
+            this.clear_cookies();
+            if (window.caches && typeof caches.keys === 'function') {
+                try {
+                    var keys = await caches.keys();
+                    await Promise.all(keys.map((key) => caches.delete(key)));
+                } catch (e) {
+                    // ignore cache access errors
                 }
             }
+        },
+        async upgradeCheck (){
+            var current_version = this.getCookie('mlp_current_version');
+            if (current_version && current_version == parser_version) {
+                return;
+            }
+            var was_upgraded = !!current_version;
+            await this.clear_client_storage();
 
+            // store current mlp version for automatic localStorage and cookie cleanup after mlp upgrade
+            document.cookie = "mlp_current_version="+parser_version+"; max-age=2147483647; path=/";
 
+            if (was_upgraded) {
+                notie_message = "mlp_upgraded";
+                this.notieMessages ();
+                setTimeout(() => {
+                    // show the upgrade notice again after the forced reload
+                    document.cookie = "mlp_upgraded_notice=1; max-age=120; path=/";
+                    window.location = path_prefix+'/logout';
+                }, 5000);
+            } else {
+                window.location = path_prefix+'/logout';
+            }
         },
         addUpdateNotice(version) {
             window.app.waitForElm('#update_available_placeholder').then((elm) => {
