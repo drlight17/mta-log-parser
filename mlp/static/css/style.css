@@ -460,6 +460,15 @@ summary {
     cursor: pointer!important;
 }
 
+/* mobile long-touch on the header opens the column context menu */
+#emails-list > thead,
+#emails-list > thead th,
+#emails-list .hide-sticky-header-button {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+
 /* column drag-and-drop reordering */
 .emails-list thead th:not(#refresh-button) {
     cursor: grab!important;
@@ -710,6 +719,10 @@ body.column-hide-target #emails-list {
         transition: opacity 0.5s ease-out;
         z-index: 4;
         cursor: pointer;
+    }
+
+    #emails-list thead th:not(#refresh-button) {
+        cursor: default!important;
     }
 
     /* collapsed sticky header: keep only the collapse button at the viewport top */

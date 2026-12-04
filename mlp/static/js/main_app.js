@@ -1705,6 +1705,9 @@ const app = Vue.createApp({
                 if (this.column_drag_ended_at && (Date.now() - this.column_drag_ended_at) < 300) {
                     return;
                 }
+                if (Date.now() < (this.columns_click_suppress_until || 0)) {
+                    return;
+                }
                 this.order = $(th).attr('id').split(' ').pop();
                 if ($(th).hasClass("asc")) {
                     this.order_dir = "desc";   
@@ -1907,7 +1910,7 @@ const app = Vue.createApp({
             }).get().join('|');
             this.reorder_table_columns($table, this.column_order || []);
             var $heads = $table.find('thead th');
-            $heads.attr('draggable', 'true');
+            $heads.attr('draggable', window.matchMedia('(max-width: 767px)').matches ? 'false' : 'true');
             var after = $heads.map(function () {
                 return this.id;
             }).get().join('|');
@@ -1943,7 +1946,7 @@ const app = Vue.createApp({
             var self = this;
 
             $(document).on('dragstart.mlpColumns', '#emails-list thead th', function (e) {
-                if (!this.id) {
+                if (!this.id || window.matchMedia('(max-width: 767px)').matches) {
                     e.preventDefault();
                     return;
                 }
@@ -2166,6 +2169,67 @@ const app = Vue.createApp({
                 if (e.key === 'Escape') {
                     self.closeTouchSelectMenu();
                 }
+            });
+        },
+        bind_columns_menu_handlers($thead) {
+            var self = this;
+            $thead.off('contextmenu.columnsMenu touchstart.columnsMenu touchmove.columnsMenu touchend.columnsMenu touchcancel.columnsMenu');
+            $thead.on('contextmenu.columnsMenu', function(e) {
+                if (Date.now() < (self.columns_contextmenu_suppress_until || 0)) {
+                    e.preventDefault();
+                    return false;
+                }
+                self.open_columns_menu(e, $(this).closest('table'));
+                return false;
+            });
+            $thead.on('touchstart.columnsMenu', function(e) {
+                var touch = e.originalEvent.touches && e.originalEvent.touches[0];
+                if (!touch) {
+                    return;
+                }
+                self.columns_touch = {
+                    x: touch.clientX,
+                    y: touch.clientY,
+                    startX: touch.clientX,
+                    startY: touch.clientY
+                };
+                if (self.columns_touch_timer) {
+                    clearTimeout(self.columns_touch_timer);
+                }
+                self.columns_touch_timer = setTimeout(function() {
+                    self.columns_touch_timer = null;
+                    if (!self.columns_touch) {
+                        return;
+                    }
+                    if ($('#columns-context-menu').hasClass('animate')) {
+                        return;
+                    }
+                    self.columns_contextmenu_suppress_until = Date.now() + 1000;
+                    self.columns_click_suppress_until = Date.now() + 1000;
+                    self.open_columns_menu($.Event('contextmenu', {
+                        clientX: self.columns_touch.x,
+                        clientY: self.columns_touch.y
+                    }), $thead.closest('table'));
+                }, 500);
+            });
+            $thead.on('touchmove.columnsMenu', function(e) {
+                var touch = e.originalEvent.touches && e.originalEvent.touches[0];
+                if (!touch || !self.columns_touch) {
+                    return;
+                }
+                if (Math.abs(touch.clientX - self.columns_touch.startX) > 10
+                    || Math.abs(touch.clientY - self.columns_touch.startY) > 10) {
+                    clearTimeout(self.columns_touch_timer);
+                    self.columns_touch_timer = null;
+                    self.columns_touch = null;
+                }
+            });
+            $thead.on('touchend.columnsMenu touchcancel.columnsMenu', function() {
+                if (self.columns_touch_timer) {
+                    clearTimeout(self.columns_touch_timer);
+                    self.columns_touch_timer = null;
+                }
+                self.columns_touch = null;
             });
         },
         open_columns_menu(event, $table) {
@@ -2669,6 +2733,9 @@ const app = Vue.createApp({
             if (thead.find('.hide-sticky-header-button').length == 0) {
                 thead.append('<div class="hide-sticky-header-button"><i class="ui chevron up icon"></i></div>');
                 thead.find('.hide-sticky-header-button').on('click', function() {
+                    if (Date.now() < (window.app.columns_click_suppress_until || 0)) {
+                        return;
+                    }
                     window.app.ToggleStickyHeader(thead);
                 });
             }
@@ -3150,10 +3217,8 @@ const app = Vue.createApp({
                                         }
                                         thead.find('th').attr('title', text);
 
-                                        thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function(e) {
-                                            window.app.open_columns_menu(e, $(this).closest('table'));
-                                            return false;
-                                        });
+                                        // whole-header binding also covers mobile long-touch
+                                        window.app.bind_columns_menu_handlers(thead);
                                     }
 
                                     // styling of statuses and status filter dropdown
@@ -3710,10 +3775,8 @@ const app = Vue.createApp({
                 this.disableResizableTableColumns($found_table);
             }
 
-            thead.find('th:not(#refresh-button)').off('contextmenu').on('contextmenu', function (e) {
-                window.app.open_columns_menu(e, $(this).closest('table'));
-                return false;
-            });
+            // whole-header binding also covers mobile long-touch
+            this.bind_columns_menu_handlers(thead);
 
             this.addFilterLink($found_table);
         },
