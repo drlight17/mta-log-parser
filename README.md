@@ -26,13 +26,13 @@ RethinkDB server. Dockerized however is designed to run on the same server, but 
 <div align="center" ><em>1. Log View Dark Web UI</em></div>
 <br>
 <img align="center" src="Screenshot2.png">
-<div align="center" ><em>2. Email Show Modal Dark</em>em></div>
+<div align="center" ><em>2. Email Show Modal Dark</em></div>
 <br>
 <img align="center" src="Screenshot3.png">
-<div align="center" ><em>3. Summaries and stats</em>em></div>
+<div align="center" ><em>3. Summaries and stats</em></div>
 <br>
 <img align="center" src="Screenshot4.png">
-<div align="center" ><em>4. XLS table export dialogue</em>em></div>
+<div align="center" ><em>4. XLS table export dialogue</em></div>
 <br>
 
 Dockerized usage (recommended for production and development)
