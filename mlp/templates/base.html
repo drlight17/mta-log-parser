@@ -175,6 +175,46 @@
 			</a>
         </div>
     </div>
+    <div class="ui modal" id="update-modal" :class="{ inverted: settings.dark }">
+        <i class="close icon"></i>
+        <div class="header">
+            <span v-if="localeData.update_title" v-html="localeData.update_title"></span>
+            <span v-else v-html="fallbackLocaleData.update_title"></span>
+            [[ update_version ]]
+        </div>
+        <div class="content">
+            <div class="ui info message" v-if="!update_script_available">
+                <span v-if="!update_script_present">
+                    <span v-if="localeData.update_script_unavailable" v-html="localeData.update_script_unavailable"></span>
+                    <span v-else v-html="fallbackLocaleData.update_script_unavailable"></span>
+                </span>
+                <span v-else>
+                    <span v-if="localeData.update_docker_unavailable" v-html="localeData.update_docker_unavailable"></span>
+                    <span v-else v-html="fallbackLocaleData.update_docker_unavailable"></span>
+                </span>
+            </div>
+            <div class="ui buttons">
+                <button class="ui positive button" :class="{disabled: !update_script_available || upgrade_running}" @click="run_upgrade_script">
+                    <i class="sync icon"></i>
+                    <span v-if="localeData.update_run" v-html="localeData.update_run"></span>
+                    <span v-else v-html="fallbackLocaleData.update_run"></span>
+                </button>
+                <a class="ui button" :href="'https://github.com/drlight17/mta-log-parser/releases/tag/v.' + update_version" target="_blank">
+                    <i class="github icon"></i>
+                    <span v-if="localeData.update_release" v-html="localeData.update_release"></span>
+                    <span v-else v-html="fallbackLocaleData.update_release"></span>
+                </a>
+            </div>
+            <div v-if="upgrade_output">
+                <h4>
+                    <span v-if="localeData.update_output" v-html="localeData.update_output"></span>
+                    <span v-else v-html="fallbackLocaleData.update_output"></span>
+                </h4>
+                <pre class="upgrade-output">[[ upgrade_output ]]</pre>
+            </div>
+        </div>
+    </div>
+
     <div class="ui modal" id="donate-modal" :class="{ inverted: settings.dark }">
         <i class="close icon"></i>
         <div id="donate" v-if="!loading">

@@ -1,4 +1,6 @@
 Ver. 2.1.0
+- ~~NEW: GUI upgrades run through a detached helper container using a restricted Docker socket proxy and stream the upgrade log back to the GUI~~
+- ~~NEW: clicking the available version offers running the local upgrade.sh (with its output shown in the GUI) or opening the release page~~
 - ~~NEW: upgrade.sh downloads the latest version of itself from GitHub, replaces the local script and re-runs it~~
 - ~~BUG: refresh stats/charts after parsing only when more than 8 new rows were added; overall_pie additionally refreshes only after its hour-long cache expires; otherwise keep charts cookie-cached across page switches and full reloads, including saved/URL filter restoration~~
 - ~~BUG: reset column widths without reloading the email table data~~

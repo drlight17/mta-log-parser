@@ -24,6 +24,14 @@ if [[ "${MLP_UPGRADE_SELF_UPDATE:-1}" != "0" ]]; then
     rm -f "$self_latest"
 fi
 
+compose() {
+    if command -v docker-compose >/dev/null 2>&1; then
+        docker-compose "$@"
+    else
+        docker compose "$@"
+    fi
+}
+
 tag=$(git ls-remote --tags --refs "https://github.com/$repo.git" | sed 's#.*refs/tags/##' | sort -V | tail -n1)
 [[ -n "$tag" ]] || { echo "Cannot determine the latest tag" >&2; exit 1; }
 curl -fsSL "https://raw.githubusercontent.com/$repo/$tag/example.env" -o "$latest"
@@ -77,6 +85,6 @@ else
     echo "Created .env from $tag example.env; review it before starting."
 fi
 
-docker-compose down || true
+compose down || true
 docker rmi drlight17/mta-log-parser -f || true
-docker-compose up -d
+compose up -d

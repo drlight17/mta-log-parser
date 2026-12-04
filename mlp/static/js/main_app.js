@@ -77,6 +77,12 @@ const app = Vue.createApp({
             donate_licensed: donate_licensed_initial,
             donate_show_timer: null,
             donate_show_retry_timer: null,
+            update_version: '',
+            update_script_available: false,
+            update_script_present: false,
+            update_docker_available: false,
+            upgrade_running: false,
+            upgrade_output: '',
             //hidden_settips: true,
             hidden_stats: true,
             error: null,
@@ -4407,8 +4413,98 @@ const app = Vue.createApp({
                 }
                 var text = window.app.localeData.footer.four == undefined ? window.app.fallbackLocaleData.footer.four : window.app.localeData.footer.four;
                 var text2 = window.app.localeData.footer.five == undefined ? window.app.fallbackLocaleData.footer.five : window.app.localeData.footer.five;
-                $(elm).append(' | <span id="update_available" class="blinking">' + text + " <a href='https://github.com/drlight17/mta-log-parser/releases/latest' target='_BLANK'>" + version + "</a>" + text2 + '</span>');
+                $(elm).append(' | <span id="update_available" class="blinking">' + text + " <a href='#' onclick=\"window.app.show_update_options('" + version + "'); return false;\">" + version + "</a>" + text2 + '</span>');
             });
+        },
+        show_update_options(version) {
+            this.update_version = version;
+            this.upgrade_output = '';
+            this.update_script_available = false;
+            this.update_script_present = false;
+            this.update_docker_available = false;
+            this.upgrade_running = false;
+            $('#update-modal').modal({
+                closable: true,
+                blurring: this.settings.blurring,
+                inverted: false
+            }).modal('show');
+            fetch(`${path_prefix}/api/upgrade_info`, {cache: 'no-store'})
+                .then((response) => response.json())
+                .then((res) => {
+                    this.update_script_present = !!res.script;
+                    this.update_docker_available = !!res.docker;
+                    this.update_script_available = !!res.available;
+                })
+                .catch(() => {
+                    this.update_script_available = false;
+                });
+        },
+        run_upgrade_script() {
+            if (!this.update_script_available || this.upgrade_running) {
+                return;
+            }
+            this.upgrade_running = true;
+            var running_text = this.localeData.update_running !== undefined ? this.localeData.update_running : this.fallbackLocaleData.update_running;
+            this.upgrade_output = (running_text || 'Running upgrade.sh...') + '\n';
+            window.localStorage.setItem('mlp_upgrade_started', String(Date.now()));
+            fetch(`${path_prefix}/api/upgrade`, {method: 'POST', cache: 'no-store'})
+                .then((response) => response.json())
+                .then((res) => {
+                    if (!res || !res.started) {
+                        this.upgrade_running = false;
+                        this.upgrade_output += '\n' + ((res && res.error) || 'Cannot start upgrade');
+                        window.localStorage.removeItem('mlp_upgrade_started');
+                        return;
+                    }
+                    this.poll_upgrade_log();
+                })
+                .catch((err) => {
+                    // the app container may restart while the upgrade is running
+                    this.upgrade_output += '\n' + String(err);
+                    setTimeout(() => this.poll_upgrade_log(), 1500);
+                });
+        },
+        poll_upgrade_log() {
+            if (!this.upgrade_running) {
+                return;
+            }
+            var started_at = Number(window.localStorage.getItem('mlp_upgrade_started') || 0);
+            if (started_at && (Date.now() - started_at) > 1800000) {
+                this.upgrade_running = false;
+                this.upgrade_output += '\nUpgrade log polling timed out.';
+                window.localStorage.removeItem('mlp_upgrade_started');
+                return;
+            }
+            fetch(`${path_prefix}/api/upgrade_log`, {cache: 'no-store'})
+                .then((response) => response.json())
+                .then((res) => {
+                    if (res && res.output !== undefined) {
+                        this.upgrade_output = res.output;
+                    }
+                    if (res && res.exit_code !== null && res.exit_code !== undefined) {
+                        this.upgrade_running = false;
+                        this.upgrade_output += '\nExit code: ' + res.exit_code;
+                        window.localStorage.removeItem('mlp_upgrade_started');
+                    } else {
+                        setTimeout(() => this.poll_upgrade_log(), 1000);
+                    }
+                })
+                .catch(() => {
+                    setTimeout(() => this.poll_upgrade_log(), 1500);
+                });
+        },
+        maybe_resume_upgrade() {
+            var started = window.localStorage.getItem('mlp_upgrade_started');
+            if (!started) {
+                return;
+            }
+            if ((Date.now() - Number(started)) > 1800000) {
+                window.localStorage.removeItem('mlp_upgrade_started');
+                return;
+            }
+            this.show_update_options(parser_version);
+            this.upgrade_running = true;
+            this.poll_upgrade_log();
         },
         async updateCheck() {
             if (!(this.getCookie('mlp_latest_version'))) {
@@ -4731,6 +4827,7 @@ const app = Vue.createApp({
                 $('h1 > span').text(window.location.hostname);
             }
             this.notieMessages ();
+            window.app.maybe_resume_upgrade();
 
             // focus on password input timeout
             this.waitForElm('input.ui').then((elm) => {

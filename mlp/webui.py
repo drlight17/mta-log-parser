@@ -25,7 +25,9 @@ import os.path
 import platform
 import re
 import secrets
+import shutil
 import socket
+import subprocess
 import sys
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -598,6 +600,166 @@ async def _set_donate_license_state():
 @app.template_global()
 def donate_licensed():
     return bool(getattr(g, 'donate_licensed', False))
+
+
+def _upgrade_script_path():
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, 'upgrade.sh'))
+
+
+def _project_dir():
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+
+
+def _upgrade_script_path():
+    return os.path.join(_project_dir(), 'upgrade.sh')
+
+
+def _docker_cli_available():
+    return shutil.which('docker') is not None
+
+
+def _host_project_dir():
+    env_path = os.environ.get('HOST_PROJECT_PATH', '')
+    if env_path and os.path.isdir(env_path):
+        return env_path
+    try:
+        hostname = socket.gethostname()
+        result = subprocess.run(
+            ['docker', 'inspect', hostname, '--format',
+             '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}'],
+            capture_output=True, text=True, timeout=10,
+        )
+        host_path = result.stdout.strip()
+        if result.returncode == 0 and host_path and os.path.isdir(host_path):
+            return host_path
+    except Exception:
+        pass
+    return None
+
+
+def _container_network():
+    try:
+        hostname = socket.gethostname()
+        result = subprocess.run(
+            ['docker', 'inspect', hostname, '--format',
+             '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}'],
+            capture_output=True, text=True, timeout=10,
+        )
+        network = result.stdout.strip()
+        if result.returncode == 0 and network:
+            return network
+    except Exception:
+        pass
+    return None
+
+
+@app.route(f'{PREFIX}/api/upgrade_info', methods=['GET'])
+async def api_upgrade_info():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+    script = _upgrade_script_path()
+    response = jsonify({
+        'available': os.path.isfile(script) and _docker_cli_available(),
+        'script': os.path.isfile(script),
+        'docker': _docker_cli_available(),
+        'path': script,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route(f'{PREFIX}/api/upgrade_log', methods=['GET'])
+async def api_upgrade_log():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+    project = _project_dir()
+    log_path = os.path.join(project, 'upgrade.log')
+    exit_path = os.path.join(project, 'upgrade.exit')
+    output = ''
+    if os.path.isfile(log_path):
+        try:
+            with open(log_path, 'r', encoding='utf-8', errors='replace') as fh:
+                output = fh.read()
+        except OSError:
+            output = ''
+    exit_code = None
+    if os.path.isfile(exit_path):
+        try:
+            with open(exit_path, 'r', encoding='utf-8', errors='replace') as fh:
+                exit_code = int((fh.read() or '0').strip())
+        except (OSError, ValueError):
+            exit_code = None
+    response = jsonify({
+        'output': output,
+        'exit_code': exit_code,
+        'running': exit_code is None,
+    })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route(f'{PREFIX}/api/upgrade', methods=['POST'])
+async def api_upgrade():
+    if 'admin' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    auth_response = await _require_auth()
+    if auth_response:
+        return auth_response
+    script = _upgrade_script_path()
+    if not os.path.isfile(script):
+        return jsonify({'error': 'upgrade_script_missing'}), 404
+    if not _docker_cli_available():
+        return jsonify({'error': 'docker_unavailable'}), 503
+    host_project = _host_project_dir()
+    if not host_project:
+        return jsonify({'error': 'host_project_not_found'}), 500
+
+    project = _project_dir()
+    log_path = os.path.join(project, 'upgrade.log')
+    exit_path = os.path.join(project, 'upgrade.exit')
+    try:
+        open(log_path, 'w').close()
+        if os.path.exists(exit_path):
+            os.remove(exit_path)
+    except OSError as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+
+    network = _container_network()
+    command = [
+        'docker', 'run', '-d', '--rm', '--name', 'mlp-upgrader',
+        # the helper must survive 'compose down', which removes the socket proxy
+        '-v', '/var/run/docker.sock:/var/run/docker.sock',
+        '-v', f'{host_project}:/app',
+        '-w', '/app',
+    ]
+    if network:
+        command += ['--network', network]
+    command += [
+        '--entrypoint', 'bash',
+        'drlight17/mta-log-parser',
+        '-c',
+        'bash /app/upgrade.sh > /app/upgrade.log 2>&1; echo $? > /app/upgrade.exit',
+    ]
+    try:
+        # remove a stale runner, then start a detached helper outside this compose project
+        subprocess.run(['docker', 'rm', '-f', 'mlp-upgrader'], capture_output=True, timeout=20)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+    if result.returncode != 0:
+        return jsonify({
+            'ok': False,
+            'error': (result.stderr or result.stdout or 'docker run failed').strip(),
+        }), 500
+    response = jsonify({'started': True})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @app.route(f'{PREFIX}/api/donate_status', methods=['GET'])

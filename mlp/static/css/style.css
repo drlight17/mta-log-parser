@@ -487,6 +487,21 @@ summary {
     box-shadow: inset -3px 0 0 0 #2185d0;
 }
 
+#update-modal .upgrade-output {
+    max-height: 40vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: rgba(0, 0, 0, .05);
+    padding: .75em;
+    border-radius: .28571429rem;
+    font-size: .85em;
+}
+
+#app.dark #update-modal .upgrade-output {
+    background: rgba(255, 255, 255, .08);
+}
+
 /* floating header shown under the pointer while reordering */
 .column-drag-ghost {
     position: fixed;
