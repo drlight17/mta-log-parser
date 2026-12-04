@@ -487,10 +487,53 @@ summary {
     box-shadow: inset -3px 0 0 0 #2185d0;
 }
 
+/* floating header shown under the pointer while reordering */
+.column-drag-ghost {
+    position: fixed;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 0 .78em;
+    pointer-events: none;
+    opacity: .85;
+    background: #fff;
+    color: rgba(0, 0, 0, .87);
+    border: 1px solid rgba(34, 36, 38, .15);
+    border-radius: .28571429rem;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: bold;
+}
+
+#app.dark .column-drag-ghost {
+    background: #1b1c1d;
+    color: rgba(255, 255, 255, .9);
+    border-color: rgba(255, 255, 255, .15);
+}
+
 /* dragging a header outside the table hides that column */
 body.column-hide-target #emails-list {
     opacity: .45;
     transition: opacity .15s ease-out;
+}
+
+body.column-drag-in-progress,
+body.column-drag-in-progress #emails-list,
+body.column-drag-in-progress #emails-list *,
+body.column-drag-in-progress #emails-list thead th {
+    cursor: grabbing!important;
+    user-select: none;
+}
+
+body.column-hide-forbidden,
+body.column-hide-forbidden #emails-list,
+body.column-hide-forbidden #emails-list *,
+body.column-hide-forbidden #emails-list thead th {
+    cursor: not-allowed!important;
 }
 
 /*.emails-list th.asc {

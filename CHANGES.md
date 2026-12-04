@@ -6,6 +6,8 @@ Ver. 2.1.0
 - ~~BUG: collapse the mobile sticky table header row and align the hide-sticky-header-button exactly to the viewport top~~
 - ~~BUG: align the first mobile row below the visible sticky header in both expanded and collapsed states~~
 - ~~BUG: open the columns context menu with a long touch anywhere on the mobile table header, including the collapsed header button~~
+- ~~BUG: show a not-allowed cursor when dragging the non-hideable timestamp/status columns outside the table~~
+- ~~BUG: show the dragged column header under the pointer during reordering~~
 - ~~BUG: don't start column dragging/reordering on a mobile long touch~~
 - ~~BUG: re-align the mobile sticky header after the opened charts change the page height~~
 - ~~BUG: include the mobile sticky header-to-first-row gap when aligning the table top~~
