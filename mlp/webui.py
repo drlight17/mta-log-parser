@@ -607,6 +607,9 @@ def _upgrade_script_path():
 
 
 def _project_dir():
+    configured = os.environ.get('MLP_UPGRADE_DIR', '')
+    if configured and os.path.isdir(configured):
+        return os.path.abspath(configured)
     return os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 
 

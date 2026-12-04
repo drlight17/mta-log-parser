@@ -1,4 +1,5 @@
 Ver. 2.1.0
+- ~~NEW: add Docker socket proxy, Docker CLI/Compose and the upgrade script to the build/deploy compose files for GUI-driven upgrades~~
 - ~~BUG: key email table rows by queue id, status code and recipients so live refreshes cannot reuse a row and show stale/wrong multiple-recipient or status cells~~
 - ~~NEW: GUI upgrades run through a detached helper container using a restricted Docker socket proxy and stream the upgrade log back to the GUI~~
 - ~~NEW: clicking the available version offers running the local upgrade.sh (with its output shown in the GUI) or opening the release page~~
